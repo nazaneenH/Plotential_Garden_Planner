@@ -33,3 +33,9 @@ def point_overlaps_obstacle(garden, position):
             return True
         
     return False
+
+def is_valid_position(garden, position):
+    inside = point_inside_polygon(garden.boundary, position)
+    overlaps = point_overlaps_obstacle(garden, position)
+
+    return inside and not overlaps
