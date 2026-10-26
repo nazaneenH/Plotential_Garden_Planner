@@ -1,3 +1,7 @@
+from shapely.geometry import Point as ShapelyPoint
+from shapely.geometry import Polygon as ShapelyPolygon
+
+
 #stores the polygon edges as a list of pairs of tuples looped
 def get_polygon_edges(vertices):
     edges = []
@@ -11,3 +15,21 @@ def get_polygon_edges(vertices):
         print("Not enough points provided to form a polygon")
 
     return edges
+
+def point_inside_polygon(polygon, position):
+    boundary = ShapelyPolygon(polygon.vertices)
+    point = ShapelyPoint(position)
+
+    return boundary.contains(point)
+
+#checks obstacles boundary
+def point_overlaps_obstacle(garden, position):
+    point = ShapelyPoint(position)
+
+    for obstacle in garden.obstacles:
+        pObstacle = ShapelyPolygon(obstacle.vertices)
+
+        if pObstacle.covers(point):
+            return True
+        
+    return False

@@ -19,5 +19,5 @@ class Crop:
 @dataclass
 class Plant:
     crop: Crop
-    position: tuple[int, int]
+    position: tuple[int, int] | None = None
 
