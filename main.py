@@ -9,6 +9,16 @@ from garden.models import Plant
 from garden.geometry import point_inside_polygon
 from garden.geometry import point_overlaps_obstacle
 
+from garden.geometry import clearance_in_garden
+from garden.geometry import clearance_overlaps_obstacles
+from garden.geometry import valid_plant_placement
+
+from garden.geometry import plant_distances
+from garden.geometry import valid_plant_spacing
+
+from garden.geometry import valid_layout_spacing
+from garden.geometry import valid_layout
+
 garden_vertices = [
     (0,0), 
     (600, 0),
@@ -52,5 +62,18 @@ def plant_producer(crop, quantity):
     return collection
 
 tomato = Crop("Tomato", 60)
-tomato_plants = plant_producer(tomato, 3)
+lettuce = Crop("Lettuce", 30)
+carrot = Crop("Carrot", 10)
 
+
+plant1 = Plant(tomato, (80,80))
+plant2 = Plant(tomato, (160, 80))
+plant3 = Plant(lettuce, (390, 80))
+plant4 = Plant(lettuce, (430, 80))
+plant5 = Plant(lettuce, (470, 80))
+plant6 = Plant(carrot, (390, 300))
+plant7 = Plant(carrot, (410, 300))
+plant8 = Plant(carrot, (430, 300))
+
+plants = [plant1, plant2, plant3, plant4, plant5, plant6, plant7, plant8]
+print(valid_layout(garden, plants))
