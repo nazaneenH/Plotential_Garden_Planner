@@ -42,7 +42,7 @@ def clearance_overlaps_obstacles(garden, plant):
 
     for obstacle in garden.obstacles:
         pObstacle = ShapelyPolygon(obstacle.vertices)
-        if pObstacle.intersects(circle):
+        if pObstacle.intersects(circle) and not pObstacle.touches(circle):
             return True
     return False
 
