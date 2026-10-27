@@ -6,18 +6,7 @@ from garden.models import Garden
 from garden.models import Crop
 from garden.models import Plant
 
-from garden.geometry import point_inside_polygon
-from garden.geometry import point_overlaps_obstacle
-
-from garden.geometry import clearance_in_garden
-from garden.geometry import clearance_overlaps_obstacles
-from garden.geometry import valid_plant_placement
-
-from garden.geometry import plant_distances
-from garden.geometry import valid_plant_spacing
-
-from garden.geometry import valid_layout_spacing
-from garden.geometry import valid_layout
+from garden.geometry import *
 
 garden_vertices = [
     (0,0), 
@@ -46,12 +35,6 @@ obstacle = Polygon(obstacle_vertices)
 
 garden = Garden(garden_boundary, [obstacle])
 empty_garden = Garden(garden_boundary, [])
-
-
-print(point_inside_polygon(garden.boundary, (0, 100)))
-
-print(point_overlaps_obstacle(empty_garden, (290, 80)))
-
 
 def plant_producer(crop, quantity):
     if quantity <= 0:

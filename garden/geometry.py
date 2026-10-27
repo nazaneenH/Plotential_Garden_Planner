@@ -17,30 +17,6 @@ def get_polygon_edges(vertices):
 
     return edges
 
-def point_inside_polygon(polygon, position):
-    boundary = ShapelyPolygon(polygon.vertices)
-    point = ShapelyPoint(position)
-
-    return boundary.contains(point)
-
-#checks obstacles boundary
-def point_overlaps_obstacle(garden, position):
-    point = ShapelyPoint(position)
-
-    for obstacle in garden.obstacles:
-        pObstacle = ShapelyPolygon(obstacle.vertices)
-
-        if pObstacle.covers(point):
-            return True
-        
-    return False
-
-#checks point is in the garden and not overlapping an obstacle
-def is_valid_position(garden, position):
-    inside = point_inside_polygon(garden.boundary, position)
-    overlaps = point_overlaps_obstacle(garden, position)
-
-    return inside and not overlaps 
 
 #checks if a plants clearance circle is inside the garden boundary
 def clearance_in_garden(garden, plant):
@@ -70,12 +46,14 @@ def clearance_overlaps_obstacles(garden, plant):
             return True
     return False
 
+
 #checks if plant clearance circle is in garden boundary and not overlapping with obstacles
 def valid_plant_placement(garden, plant):
     if plant.position is None:
         return False
 
     return (clearance_in_garden(garden, plant) and not clearance_overlaps_obstacles(garden, plant))
+
 
 #gets the distance between two plant positions
 def plant_distances(plant1, plant2):
@@ -84,6 +62,7 @@ def plant_distances(plant1, plant2):
 
     distance = math.dist(position1, position2)
     return distance
+
 
 def valid_plant_spacing(plant1, plant2):
     if plant1.position is None or plant2.position is None:
@@ -97,6 +76,7 @@ def valid_plant_spacing(plant1, plant2):
     
     return distance >= minimumSpacing
 
+
 def valid_layout_spacing(plants):
     for i in range(len(plants)):
         for j in range (i + 1, len(plants)):
@@ -104,6 +84,7 @@ def valid_layout_spacing(plants):
                 return False
 
     return True
+
 
 def valid_layout(garden, plants):
     if len(plants) <= 0:
