@@ -5,6 +5,7 @@ from garden.models import Polygon
 from garden.models import Garden
 from garden.models import Crop
 from garden.models import Plant
+from garden.validation import valid_crop_quantity
 
 from garden.geometry import *
 
@@ -37,10 +38,10 @@ garden = Garden(garden_boundary, [obstacle])
 empty_garden = Garden(garden_boundary, [])
 
 def plant_producer(crop, quantity):
-    if quantity <= 0:
-        raise ValueError("Quantity cannot be zero or a negative")
+    if not valid_crop_quantity(quantity):
+        raise ValueError("Quantity cannot be zero, negative, or not an integer")
     collection = []
-    for i in range (0, quantity):
+    for _ in range (0, quantity):
         collection.append(Plant(crop))
     return collection
 
