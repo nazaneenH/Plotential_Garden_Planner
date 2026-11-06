@@ -31,6 +31,57 @@ import { ref, computed } from 'vue'
 
     })
 
+    const gardenEdges = computed(() => {
+        const edges = []
+        for(let i=0; i < gardenVertices.value.length-1; i++){
+            const start = gardenVertices.value[i]
+            const end = gardenVertices.value[i+1]
+
+            const lengthM = Math.hypot(end.x - start.x, end.y - start.y) / pixelsPerMetre
+
+            
+            edges.push({start, end, lengthM})
+        }
+        if (gardenFinished.value && gardenVertices.value.length >= 3){
+            const start = gardenVertices.value[gardenVertices.value.length-1]
+            const end = gardenVertices.value[0]
+
+            const lengthM = Math.hypot(end.x - start.x, end.y - start.y) / pixelsPerMetre
+            edges.push({start, end, lengthM})
+        }
+        return edges
+    })
+
+    const edgeLabels = computed(() => {
+        const labels = []
+
+        for (const edge of gardenEdges.value){
+            const start = edge.start
+            const end = edge.end
+
+            const dx = end.x - start.x
+            const dy = end.y - start.y
+
+            const distance = Math.hypot(dx, dy)
+
+            if (distance === 0){
+                continue
+            }
+
+            const normalX = dy / distance
+            const normalY = -dx /distance
+
+            const midpointX = (start.x + end.x) / 2
+            const midpointY = (start.y + end.y) / 2
+
+            const labelX = midpointX + normalX * 20
+            const labelY = midpointY + normalY * 20
+
+            labels.push({labelX, labelY, lengthM: edge.lengthM})
+        }
+        return labels
+    })
+
     function handleStageClick(event){
         if (gardenFinished.value){
             return
@@ -106,7 +157,22 @@ import { ref, computed } from 'vue'
                 closed: gardenFinished
             }"
             />
-
+            <v-text
+                v-for="(label, index) in edgeLabels"
+                :key="index"
+                :config="{
+                    x: label.labelX,
+                    y: label.labelY,
+                    offsetX: 40, 
+                    offsetY: 8,
+                    text: label.lengthM.toFixed(2) + ' m',
+                    width: 80,
+                    align: 'center',
+                    fontSize: 14,
+                    fill: 'black',
+                    listening: false,
+                }"
+            />
             <v-circle
                 v-for="(vertex, index) in gardenVertices"
                     :key="index"
@@ -137,5 +203,8 @@ import { ref, computed } from 'vue'
     />
 
     <p>Drawn garden width: {{ gardenWidthPixels }} pixels</p>
+    <p v-for="(edge, index) in gardenEdges" :key="index">
+        Edge {{ index + 1 }}: {{  edge.lengthM.toFixed(2) }} m
+    </p>
 </template>
 
