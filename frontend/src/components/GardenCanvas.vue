@@ -13,6 +13,10 @@ import { ref, computed } from 'vue'
 
     const pixelsPerMetre = 40
 
+    const mousePosition = ref(null)
+
+    const isDraggingVertex = ref(false)
+
     const verticalGridPositions = Array.from({length: Math.floor(stageConfig.width / pixelsPerMetre) + 1}, (_, index) => index * pixelsPerMetre)
 
     const horizontalGridPositions = Array.from({length: Math.floor(stageConfig.height / pixelsPerMetre) + 1}, (_, index) => index * pixelsPerMetre)
@@ -82,6 +86,52 @@ import { ref, computed } from 'vue'
         return labels
     })
 
+    const previewLinePoints = computed(() => {
+        if (gardenFinished.value || mousePosition.value === null || gardenVertices.value.length === 0 || isDraggingVertex.value){
+            return []
+        }
+        const lastVertex = gardenVertices.value[gardenVertices.value.length-1]
+        return [lastVertex.x, lastVertex.y, mousePosition.value.x, mousePosition.value.y]
+    })
+
+    const previewEdgeLength = computed(() => {
+        if (previewLinePoints.value.length !== 4){
+            return 0
+        }
+        const [x1, y1, x2, y2] = previewLinePoints.value
+        
+        const distance = Math.hypot(x2-x1, y2-y1)
+        const lengthM = distance / pixelsPerMetre
+        
+        return lengthM
+    })
+
+    const previewLabelPosition = computed(() => {
+        if (previewLinePoints.value.length !== 4){
+            return null
+        }
+        const [x1, y1, x2, y2] = previewLinePoints.value
+
+        const dx = x2 - x1 
+        const dy = y2 - y1
+
+        const distance = Math.hypot(dx, dy)
+        if (distance === 0){
+            return null
+        }
+        
+        const normalX = dy / distance
+        const normalY = -dx / distance
+
+        const midpointX = (x1 + x2) / 2
+        const midpointY = (y1 + y2) / 2
+
+        const labelX = midpointX + normalX * 20
+        const labelY = midpointY + normalY * 20
+
+        return {labelX, labelY}
+    })
+
     function handleStageClick(event){
         if (gardenFinished.value){
             return
@@ -94,6 +144,12 @@ import { ref, computed } from 'vue'
 
         console.log("selected coordinates:", position)
         console.log("selected vertices:", gardenVertices.value)
+    }
+
+    function handleStageMouseMove(event){
+        const stage = event.target.getStage()
+        const position = stage.getPointerPosition()
+        mousePosition.value = position
     }
 
     function handleVertexClick(index, event){
@@ -123,10 +179,18 @@ import { ref, computed } from 'vue'
         console.log(index, position)
     }
 
+    function handleVertexDragStart(){
+        isDraggingVertex.value = true
+    }
+
+    function handleVertexDragEnd(){
+        isDraggingVertex.value = false
+    }
+
 </script>
 
 <template>
-    <v-stage :config="stageConfig" @click="handleStageClick"> 
+    <v-stage :config="stageConfig" @click="handleStageClick" @mousemove="handleStageMouseMove"> 
         <v-layer>
             <v-line 
                 v-for="(x, index) in verticalGridPositions"
@@ -157,6 +221,14 @@ import { ref, computed } from 'vue'
                 closed: gardenFinished
             }"
             />
+            <v-line :config="{
+                points: previewLinePoints,
+                stroke: 'lightblue',
+                strokeWidth: 2,
+                dash: [6, 4],
+                listening: false,
+            }"
+            />
             <v-text
                 v-for="(label, index) in edgeLabels"
                 :key="index"
@@ -173,17 +245,34 @@ import { ref, computed } from 'vue'
                     listening: false,
                 }"
             />
+            <v-text
+                v-if="previewLabelPosition"
+                :config="{
+                    x: previewLabelPosition.labelX,
+                    y: previewLabelPosition.labelY,
+                    offsetX: 40,
+                    offsetY: 8,
+                    text: previewEdgeLength.toFixed(2) + ' m',
+                    width: 80,
+                    align: 'center',
+                    fontSize: 14,
+                    fill: 'steelblue',
+                    listening: false,
+                }"
+            />
             <v-circle
                 v-for="(vertex, index) in gardenVertices"
                     :key="index"
                     @click="handleVertexClick(index, $event)"
                     @dragmove="handleVertexDrag(index, $event)"
+                    @dragstart="handleVertexDragStart"
+                    @dragend="handleVertexDragEnd"
                     :config="{
                         x: vertex.x,
                         y: vertex.y,
                         radius: index === 0 ? 12 : 5,
                         fill: index === 0 ? 'orange' : 'pink',
-                        draggable: gardenFinished,
+                        draggable: true,
                     }"
             />
 
@@ -205,6 +294,10 @@ import { ref, computed } from 'vue'
     <p>Drawn garden width: {{ gardenWidthPixels }} pixels</p>
     <p v-for="(edge, index) in gardenEdges" :key="index">
         Edge {{ index + 1 }}: {{  edge.lengthM.toFixed(2) }} m
+    </p>
+
+    <p v-if="previewLinePoints.length === 4">
+        preview edge length: {{ previewEdgeLength.toFixed(2) }} m
     </p>
 </template>
 
