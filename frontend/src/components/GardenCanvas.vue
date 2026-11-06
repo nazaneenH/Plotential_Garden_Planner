@@ -17,8 +17,6 @@ import { ref, computed } from 'vue'
 
     const horizontalGridPositions = Array.from({length: Math.floor(stageConfig.height / pixelsPerMetre) + 1}, (_, index) => index * pixelsPerMetre)
 
-    const snapStepPixels = pixelsPerMetre / 4
-
     const gardenWidthPixels = computed(() => {
         if (gardenVertices.value.length === 0){
             return 0
@@ -41,10 +39,9 @@ import { ref, computed } from 'vue'
         const stage = event.target.getStage()
         const position = stage.getPointerPosition()
 
-        const snappedPosition = snapPosition(position)
-        gardenVertices.value.push(snappedPosition)
+        gardenVertices.value.push(position)
 
-        console.log("selected coordinates:", snappedPosition)
+        console.log("selected coordinates:", position)
         console.log("selected vertices:", gardenVertices.value)
     }
 
@@ -73,12 +70,6 @@ import { ref, computed } from 'vue'
         gardenVertices.value[index].x = position.x
         gardenVertices.value[index].y = position.y
         console.log(index, position)
-    }
-
-    function snapPosition(position){
-        const x = Math.round(position.x / snapStepPixels)* snapStepPixels
-        const y = Math.round(position.y / snapStepPixels)* snapStepPixels
-        return { x: x, y: y }
     }
 
 </script>
