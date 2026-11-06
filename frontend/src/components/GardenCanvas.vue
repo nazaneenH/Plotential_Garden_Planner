@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, nextTick } from 'vue'
 
     const stageConfig = {width: 800, height: 500,}
 
@@ -9,31 +9,21 @@ import { ref, computed } from 'vue'
 
     const gardenFinished = ref(false)
 
-    const gardenWidthMetres = ref(null)
-
     const pixelsPerMetre = 40
 
     const mousePosition = ref(null)
 
     const isDraggingVertex = ref(false)
 
+    const selectedEdgeIndex = ref(null)
+
+    const newEdgeLengthMetres = ref(null)
+
+    const edgeLengthInput = ref(null)
+
     const verticalGridPositions = Array.from({length: Math.floor(stageConfig.width / pixelsPerMetre) + 1}, (_, index) => index * pixelsPerMetre)
 
     const horizontalGridPositions = Array.from({length: Math.floor(stageConfig.height / pixelsPerMetre) + 1}, (_, index) => index * pixelsPerMetre)
-
-    const gardenWidthPixels = computed(() => {
-        if (gardenVertices.value.length === 0){
-            return 0
-        }
-
-        const xCoordinates = gardenVertices.value.map(vertex => vertex.x)
-
-        const max = Math.max(...xCoordinates)
-        const min = Math.min(...xCoordinates)
-
-        return max - min
-
-    })
 
     const gardenEdges = computed(() => {
         const edges = []
@@ -59,7 +49,7 @@ import { ref, computed } from 'vue'
     const edgeLabels = computed(() => {
         const labels = []
 
-        for (const edge of gardenEdges.value){
+        for (const [index, edge] of gardenEdges.value.entries()){
             const start = edge.start
             const end = edge.end
 
@@ -81,13 +71,13 @@ import { ref, computed } from 'vue'
             const labelX = midpointX + normalX * 20
             const labelY = midpointY + normalY * 20
 
-            labels.push({labelX, labelY, lengthM: edge.lengthM})
+            labels.push({edgeIndex: index, labelX, labelY, lengthM: edge.lengthM})
         }
         return labels
     })
 
     const previewLinePoints = computed(() => {
-        if (gardenFinished.value || mousePosition.value === null || gardenVertices.value.length === 0 || isDraggingVertex.value){
+        if (gardenFinished.value || mousePosition.value === null || gardenVertices.value.length === 0 || isDraggingVertex.value || selectedEdgeIndex.value !== null){
             return []
         }
         const lastVertex = gardenVertices.value[gardenVertices.value.length-1]
@@ -132,6 +122,14 @@ import { ref, computed } from 'vue'
         return {labelX, labelY}
     })
 
+    const selectedEdgeLabel = computed(() => {
+        if (selectedEdgeIndex.value === null){
+            return null
+        }
+        
+        return edgeLabels.value.find(label => label.edgeIndex === selectedEdgeIndex.value) ?? null
+    })
+
     function handleStageClick(event){
         if (gardenFinished.value){
             return
@@ -141,9 +139,6 @@ import { ref, computed } from 'vue'
         const position = stage.getPointerPosition()
 
         gardenVertices.value.push(position)
-
-        console.log("selected coordinates:", position)
-        console.log("selected vertices:", gardenVertices.value)
     }
 
     function handleStageMouseMove(event){
@@ -153,7 +148,6 @@ import { ref, computed } from 'vue'
     }
 
     function handleVertexClick(index, event){
-        console.log("Vertex clicked", index)
         event.cancelBubble = true
 
         if (index === 0 && gardenVertices.value.length >= 3){
@@ -170,13 +164,13 @@ import { ref, computed } from 'vue'
     function clearGarden(){
         gardenVertices.value = []
         gardenFinished.value = false
+        selectedEdgeIndex.value = null
     }
 
     function handleVertexDrag(index, event){
         const position = event.target.position()
         gardenVertices.value[index].x = position.x
         gardenVertices.value[index].y = position.y
-        console.log(index, position)
     }
 
     function handleVertexDragStart(){
@@ -187,117 +181,175 @@ import { ref, computed } from 'vue'
         isDraggingVertex.value = false
     }
 
+    async function handleEdgeLabelClick(index, event){
+        event.cancelBubble = true
+        selectedEdgeIndex.value = index
+        newEdgeLengthMetres.value = Number(gardenEdges.value[index].lengthM.toFixed(2))
+
+        await nextTick()
+        edgeLengthInput.value?.select()
+    }
+
+    function cancelEdgeEdit(){
+        selectedEdgeIndex.value = null
+        newEdgeLengthMetres.value = null
+    }
+
+    function applyEdgeLength(){
+        if (selectedEdgeIndex.value === null){
+            return
+        }
+
+        const edge = gardenEdges.value[selectedEdgeIndex.value]
+
+        if (!edge){
+            return
+        }
+
+        const newLength = newEdgeLengthMetres.value
+        if (!Number.isFinite(newLength) || newLength <= 0){
+            return
+        }
+
+        const start = edge.start
+        const end = edge.end
+
+        const dx = end.x - start.x
+        const dy = end.y - start.y
+
+        const distance = Math.hypot(dx, dy)
+        if (distance === 0){
+            return
+        }
+
+        const newLengthPixels = newLength * pixelsPerMetre
+        const scale = newLengthPixels / distance
+
+        const newX = start.x + dx * scale
+        const newY = start.y + dy * scale
+
+        end.x = newX
+        end.y = newY
+        cancelEdgeEdit()
+
+    }
+
 </script>
 
 <template>
-    <v-stage :config="stageConfig" @click="handleStageClick" @mousemove="handleStageMouseMove"> 
-        <v-layer>
-            <v-line 
-                v-for="(x, index) in verticalGridPositions"
-                    :key = "'v-' + index"
-                    :config="{
-                        points: [x, 0, x, stageConfig.height],
-                        stroke: 'lightgrey',
-                        strokeWidth: 1,
-                        listening: false
-                    }"
-            />
-            <v-line
-                v-for="(y, index) in horizontalGridPositions"
-                    :key = "'h-' + index"
-                    :config="{
-                        points: [0, y, stageConfig.width, y],
-                        stroke: 'lightgrey',
-                        strokeWidth: 1,
-                        listening: false
-                    }"
-            />
-        </v-layer>
-        <v-layer>
-            <v-line :config="{
-                points: linePoints,
-                stroke: 'blue',
-                strokeWidth: 2,
-                closed: gardenFinished
-            }"
-            />
-            <v-line :config="{
-                points: previewLinePoints,
-                stroke: 'lightblue',
-                strokeWidth: 2,
-                dash: [6, 4],
-                listening: false,
-            }"
-            />
-            <v-text
-                v-for="(label, index) in edgeLabels"
-                :key="index"
-                :config="{
-                    x: label.labelX,
-                    y: label.labelY,
-                    offsetX: 40, 
-                    offsetY: 8,
-                    text: label.lengthM.toFixed(2) + ' m',
-                    width: 80,
-                    align: 'center',
-                    fontSize: 14,
-                    fill: 'black',
+    <div style="position: relative; display: inline-block;">
+        <v-stage :config="stageConfig" @click="handleStageClick" @mousemove="handleStageMouseMove"> 
+            <v-layer>
+                <v-line 
+                    v-for="(x, index) in verticalGridPositions"
+                        :key = "'v-' + index"
+                        :config="{
+                            points: [x, 0, x, stageConfig.height],
+                            stroke: 'lightgrey',
+                            strokeWidth: 1,
+                            listening: false
+                        }"
+                />
+                <v-line
+                    v-for="(y, index) in horizontalGridPositions"
+                        :key = "'h-' + index"
+                        :config="{
+                            points: [0, y, stageConfig.width, y],
+                            stroke: 'lightgrey',
+                            strokeWidth: 1,
+                            listening: false
+                        }"
+                />
+            </v-layer>
+            <v-layer>
+                <v-line :config="{
+                    points: linePoints,
+                    stroke: 'blue',
+                    strokeWidth: 2,
+                    closed: gardenFinished
+                }"
+                />
+                <v-line :config="{
+                    points: previewLinePoints,
+                    stroke: 'lightblue',
+                    strokeWidth: 2,
+                    dash: [6, 4],
                     listening: false,
                 }"
-            />
-            <v-text
-                v-if="previewLabelPosition"
-                :config="{
-                    x: previewLabelPosition.labelX,
-                    y: previewLabelPosition.labelY,
-                    offsetX: 40,
-                    offsetY: 8,
-                    text: previewEdgeLength.toFixed(2) + ' m',
-                    width: 80,
-                    align: 'center',
-                    fontSize: 14,
-                    fill: 'steelblue',
-                    listening: false,
-                }"
-            />
-            <v-circle
-                v-for="(vertex, index) in gardenVertices"
+                />
+                <v-text
+                    v-for="(label, index) in edgeLabels"
                     :key="index"
-                    @click="handleVertexClick(index, $event)"
-                    @dragmove="handleVertexDrag(index, $event)"
-                    @dragstart="handleVertexDragStart"
-                    @dragend="handleVertexDragEnd"
+                    @click="handleEdgeLabelClick(label.edgeIndex, $event)"
                     :config="{
-                        x: vertex.x,
-                        y: vertex.y,
-                        radius: index === 0 ? 12 : 5,
-                        fill: index === 0 ? 'orange' : 'pink',
-                        draggable: true,
+                        x: label.labelX,
+                        y: label.labelY,
+                        offsetX: 40, 
+                        offsetY: 8,
+                        text: label.lengthM.toFixed(2) + ' m',
+                        width: 80,
+                        align: 'center',
+                        fontSize: 14,
+                        fill: 'black',
+                        listening: true,
+                        visible: selectedEdgeIndex !== label.edgeIndex
                     }"
-            />
+                />
+                <v-text
+                    v-if="previewLabelPosition"
+                    :config="{
+                        x: previewLabelPosition.labelX,
+                        y: previewLabelPosition.labelY,
+                        offsetX: 40,
+                        offsetY: 8,
+                        text: previewEdgeLength.toFixed(2) + ' m',
+                        width: 80,
+                        align: 'center',
+                        fontSize: 14,
+                        fill: 'steelblue',
+                        listening: false,
+                    }"
+                />
+                <v-circle
+                    v-for="(vertex, index) in gardenVertices"
+                        :key="index"
+                        @click="handleVertexClick(index, $event)"
+                        @dragmove="handleVertexDrag(index, $event)"
+                        @dragstart="handleVertexDragStart"
+                        @dragend="handleVertexDragEnd"
+                        :config="{
+                            x: vertex.x,
+                            y: vertex.y,
+                            radius: index === 0 ? 12 : 5,
+                            fill: index === 0 ? 'orange' : 'pink',
+                            draggable: true,
+                        }"
+                />
 
-        </v-layer>
-    </v-stage>
+            </v-layer>
+        </v-stage>
+        <input
+            v-if="selectedEdgeLabel"
+            @keydown.esc.stop.prevent="cancelEdgeEdit"
+            @keydown.enter.stop.prevent="applyEdgeLength"
+            ref="edgeLengthInput"
+            type="number"
+            min="0.01"
+            step="0.01"
+            v-model.number="newEdgeLengthMetres"
+            :style="{
+                position: 'absolute',
+                left: selectedEdgeLabel.labelX + 'px',
+                top: selectedEdgeLabel.labelY + 'px',
+                transform: 'translate(-50%, -50%)',
+                width: '80px',
+                textAlign: 'center',
+                zIndex: 10,
+            }"
+        />
+    </div>
 
     <button @click="finishGarden"> Finish Garden</button>
     <button @click="clearGarden"> Clear Garden</button>
-
-    <label for="garden-width">Garden width (metres):</label>
-    <input
-        id="garden-width"
-        type="number"
-        min="0.01"
-        step="0.01"
-        v-model.number="gardenWidthMetres"
-    />
-
-    <p>Drawn garden width: {{ gardenWidthPixels }} pixels</p>
-    <p v-for="(edge, index) in gardenEdges" :key="index">
-        Edge {{ index + 1 }}: {{  edge.lengthM.toFixed(2) }} m
-    </p>
-
-    <p v-if="previewLinePoints.length === 4">
-        preview edge length: {{ previewEdgeLength.toFixed(2) }} m
-    </p>
 </template>
 
