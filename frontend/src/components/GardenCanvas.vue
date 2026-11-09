@@ -2,27 +2,18 @@
 import { ref, computed, nextTick } from 'vue'
 
     const stageConfig = {width: 800, height: 500,}
-
     const gardenVertices = ref([])
-    
     const linePoints = computed(() => gardenVertices.value.flatMap(vertex => [vertex.x, vertex.y]))
-
     const gardenFinished = ref(false)
-
     const pixelsPerMetre = 40
-
     const mousePosition = ref(null)
-
     const isDraggingVertex = ref(false)
-
     const selectedEdgeIndex = ref(null)
-
     const newEdgeLengthMetres = ref(null)
-
     const edgeLengthInput = ref(null)
+    const gardenError = ref('')
 
     const verticalGridPositions = Array.from({length: Math.floor(stageConfig.width / pixelsPerMetre) + 1}, (_, index) => index * pixelsPerMetre)
-
     const horizontalGridPositions = Array.from({length: Math.floor(stageConfig.height / pixelsPerMetre) + 1}, (_, index) => index * pixelsPerMetre)
 
     const gardenEdges = computed(() => {
@@ -138,7 +129,20 @@ import { ref, computed, nextTick } from 'vue'
         const stage = event.target.getStage()
         const position = stage.getPointerPosition()
 
+        if (gardenVertices.value.length > 0){
+            const last = gardenVertices.value.at(-1)
+            const distance = Math.hypot(position.x - last.x, position.y - last.y)
+
+            if (distance < 1){
+                return
+            }
+        }
+
         gardenVertices.value.push(position)
+        if (hasSelfIntersection()) {
+            gardenVertices.value.pop()
+            gardenError.value = 'Point will create an invalid garden boundary.'
+}
     }
 
     function handleStageMouseMove(event){
@@ -156,8 +160,18 @@ import { ref, computed, nextTick } from 'vue'
     }
 
     function finishGarden(){
-        if (gardenVertices.value.length >= 3){
-            gardenFinished.value = true
+        gardenError.value = ''
+
+        if (gardenVertices.value.length < 3){
+            return
+        }
+
+        gardenFinished.value = true
+
+        if (hasSelfIntersection()){
+            gardenFinished.value = false
+            gardenError.value = 'Garden edges cannot cross each other.'
+            return
         }
     }
 
@@ -169,8 +183,48 @@ import { ref, computed, nextTick } from 'vue'
 
     function handleVertexDrag(index, event){
         const position = event.target.position()
+        if (!isPointInsideCanvas(position.x, position.y)){
+            event.target.position({
+                x: gardenVertices.value[index].x,
+                y: gardenVertices.value[index].y
+            })
+            return
+        }
+
+        if (gardenVertices.value.length > 0){
+            for (const [vertexIndex, vertex] of gardenVertices.value.entries()){
+                if (vertexIndex === index){
+                    continue
+                }
+
+                const distance = Math.hypot(position.x - vertex.x, position.y - vertex.y)
+                
+                const currentRadius = index === 0 ? 12 : 5
+                const otherRadius = vertexIndex === 0 ? 12 : 5 
+                const minimumDistance = currentRadius + otherRadius
+                if (distance < minimumDistance){
+                    event.target.position({
+                        x: gardenVertices.value[index].x,
+                        y: gardenVertices.value[index].y
+                    })
+                    return
+                }
+            }
+        }
+        const oldX = gardenVertices.value[index].x
+        const oldY = gardenVertices.value[index].y
+
         gardenVertices.value[index].x = position.x
         gardenVertices.value[index].y = position.y
+
+        if (hasSelfIntersection()){
+            gardenVertices.value[index].x = oldX
+            gardenVertices.value[index].y = oldY
+            event.target.position({
+                x: oldX,
+                y: oldY
+            })
+        }
     }
 
     function handleVertexDragStart(){
@@ -228,10 +282,128 @@ import { ref, computed, nextTick } from 'vue'
         const newX = start.x + dx * scale
         const newY = start.y + dy * scale
 
+        if (!isPointInsideCanvas(newX, newY)){
+            cancelEdgeEdit()
+            return
+        }
+
+        const endIndex = gardenVertices.value.indexOf(end)
+
+        for (const [vertexIndex, vertex] of gardenVertices.value.entries()){
+            if (vertex === end){
+                continue
+            }
+
+            const newDistance = Math.hypot(newX - vertex.x, newY - vertex.y)
+
+            const currentRadius = endIndex === 0 ? 12 : 5
+            const otherRadius = vertexIndex === 0 ? 12 : 5 
+
+            const minimumDistance = currentRadius + otherRadius
+
+            if (newDistance < minimumDistance){
+                cancelEdgeEdit()
+                return
+            }
+        }
+        
+        const oldX = end.x
+        const oldY = end.y
+
         end.x = newX
         end.y = newY
+
+        if (hasSelfIntersection()){
+            end.x = oldX
+            end.y = oldY
+            cancelEdgeEdit()
+            return 
+        }
         cancelEdgeEdit()
 
+    }
+
+    function isPointInsideCanvas(x, y){
+        if (!Number.isFinite(x) || !Number.isFinite(y)){
+            return false
+        }
+        if (0 <= x && x <= stageConfig.width && 0<= y && y <= stageConfig.height){
+            return true
+        }
+        return false
+    }
+
+    //used to check point c's orientation given edge a->b
+    function orientation(a, b, c){
+        const result = ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x))
+        return result
+    }
+
+    function segmentsIntersect(a, b, c, d){
+        const o1 = orientation(a,b,c)
+        const o2 = orientation(a,b,d)
+        const o3 = orientation(c,d,a)
+        const o4 = orientation(c,d,b)
+
+        if (o1 * o2 < 0 && o3 * o4 < 0){
+            return true
+        }
+        if ((o1 === 0 && isPointOnSegment(a,b,c)) ||
+            (o2 === 0 && isPointOnSegment(a,b,d)) ||
+            (o3 === 0 && isPointOnSegment(c,d,a)) ||
+            (o4 === 0 && isPointOnSegment(c,d,b))){
+            return true
+        }
+        return false
+    }
+
+    function isPointOnSegment(a, b, p){
+        if (orientation(a, b, p) === 0){
+            if (p.x >= Math.min(a.x, b.x) && p.x <= Math.max(a.x, b.x) && p.y >= Math.min(a.y, b.y) && p.y <= Math.max(a.y, b.y)){
+                return true
+            }
+        }
+        return false
+    }
+
+    function hasSelfIntersection(){
+        const edges = gardenEdges.value
+        for (let i = 0; i <  edges.length; i++){
+            for (let j = i+1; j < edges.length; j++){
+                if (j === i + 1){
+                    if (adjacentEdgesOverlap(edges[i].start, edges[i].end, edges[j].end)){
+                        return true
+                    }
+                    continue
+                }
+                if (gardenFinished.value && i === 0 && j === edges.length - 1){
+                    if (adjacentEdgesOverlap(edges[j].start, edges[j].end, edges[i].end)){
+                        return true
+                    }
+                    continue
+                }
+                if (segmentsIntersect(edges[i].start, edges[i].end, edges[j].start, edges[j].end)){
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    function adjacentEdgesOverlap(a,b,c){
+        const dotProduct = ((a.x-b.x)*(c.x-b.x))+((a.y-b.y)*(c.y-b.y))
+        const lengthAB = Math.hypot(b.x - a.x, b.y - a.y)
+
+        if (lengthAB === 0){
+            return false
+        }
+
+        const perpendicularDistance = Math.abs(orientation(a,b,c)) / lengthAB
+
+        if (perpendicularDistance <= 2 && dotProduct > 0){
+            return true
+        }
+        return false
     }
 
 </script>
@@ -347,9 +519,13 @@ import { ref, computed, nextTick } from 'vue'
                 zIndex: 10,
             }"
         />
-    </div>
+    
 
-    <button @click="finishGarden"> Finish Garden</button>
+    <button @click="finishGarden"> Connect Garden</button>
     <button @click="clearGarden"> Clear Garden</button>
+    <p v-if="gardenError" style="color: red;">{{ gardenError }}</p>
+
+    <p>Self-intersection detected: {{ hasSelfIntersection() }}</p>
+    </div>
 </template>
 
