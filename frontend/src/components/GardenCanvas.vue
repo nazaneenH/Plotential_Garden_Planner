@@ -6,6 +6,8 @@ import { ref, computed, nextTick } from 'vue'
     const linePoints = computed(() => gardenVertices.value.flatMap(vertex => [vertex.x, vertex.y]))
     const gardenFinished = ref(false)
     const pixelsPerMetre = 40
+    const GEOMETRY_EPSILON = 1e-9
+    const VISUAL_OVERLAP_TOLERANCE = 2
     const mousePosition = ref(null)
     const isDraggingVertex = ref(false)
     const selectedEdgeIndex = ref(null)
@@ -126,6 +128,10 @@ import { ref, computed, nextTick } from 'vue'
             return
         }
 
+        if (selectedEdgeIndex.value !== null){
+            cancelEdgeEdit()
+        }
+
         const stage = event.target.getStage()
         const position = stage.getPointerPosition()
 
@@ -138,11 +144,22 @@ import { ref, computed, nextTick } from 'vue'
             }
         }
 
+        if (gardenVertices.value.length >= 2){
+            const a = gardenVertices.value.at(-2)
+            const b = gardenVertices.value.at(-1)
+
+            const lengthAB = Math.hypot(b.x - a.x, b.y - a.y)
+            const perpendicularDistance = Math.abs(orientation(a,b, position)) / lengthAB
+
+            console.log({
+                perpendicularDistance, overlap: adjacentEdgesOverlap(a, b, position, VISUAL_OVERLAP_TOLERANCE)
+            })
+        }
         gardenVertices.value.push(position)
-        if (hasSelfIntersection()) {
+        if (hasSelfIntersection(VISUAL_OVERLAP_TOLERANCE)) {
             gardenVertices.value.pop()
-            gardenError.value = 'Point will create an invalid garden boundary.'
-}
+            gardenError.value = 'Point will create an invalid garden boundary.'   
+        }
     }
 
     function handleStageMouseMove(event){
@@ -217,7 +234,7 @@ import { ref, computed, nextTick } from 'vue'
         gardenVertices.value[index].x = position.x
         gardenVertices.value[index].y = position.y
 
-        if (hasSelfIntersection()){
+        if (hasSelfIntersection(VISUAL_OVERLAP_TOLERANCE)){
             gardenVertices.value[index].x = oldX
             gardenVertices.value[index].y = oldY
             event.target.position({
@@ -313,7 +330,7 @@ import { ref, computed, nextTick } from 'vue'
         end.x = newX
         end.y = newY
 
-        if (hasSelfIntersection()){
+        if (hasSelfIntersection(VISUAL_OVERLAP_TOLERANCE)){
             end.x = oldX
             end.y = oldY
             cancelEdgeEdit()
@@ -340,44 +357,47 @@ import { ref, computed, nextTick } from 'vue'
     }
 
     function segmentsIntersect(a, b, c, d){
-        const o1 = orientation(a,b,c)
-        const o2 = orientation(a,b,d)
-        const o3 = orientation(c,d,a)
-        const o4 = orientation(c,d,b)
+        const o1 = orientationSign(a,b,c)
+        const o2 = orientationSign(a,b,d)
+        const o3 = orientationSign(c,d,a)
+        const o4 = orientationSign(c,d,b)
 
         if (o1 * o2 < 0 && o3 * o4 < 0){
             return true
         }
-        if ((o1 === 0 && isPointOnSegment(a,b,c)) ||
-            (o2 === 0 && isPointOnSegment(a,b,d)) ||
-            (o3 === 0 && isPointOnSegment(c,d,a)) ||
-            (o4 === 0 && isPointOnSegment(c,d,b))){
+        if (isPointOnSegment(a,b,c) ||
+            isPointOnSegment(a,b,d) ||
+            isPointOnSegment(c,d,a) ||
+            isPointOnSegment(c,d,b)){
             return true
         }
         return false
     }
 
     function isPointOnSegment(a, b, p){
-        if (orientation(a, b, p) === 0){
-            if (p.x >= Math.min(a.x, b.x) && p.x <= Math.max(a.x, b.x) && p.y >= Math.min(a.y, b.y) && p.y <= Math.max(a.y, b.y)){
+        if (isCollinear(a, b, p)){
+            if (p.x >= Math.min(a.x, b.x) - GEOMETRY_EPSILON && 
+                p.x <= Math.max(a.x, b.x) + GEOMETRY_EPSILON && 
+                p.y >= Math.min(a.y, b.y) - GEOMETRY_EPSILON && 
+                p.y <= Math.max(a.y, b.y) + GEOMETRY_EPSILON){
                 return true
             }
         }
         return false
     }
 
-    function hasSelfIntersection(){
+    function hasSelfIntersection(tolerance = GEOMETRY_EPSILON){
         const edges = gardenEdges.value
         for (let i = 0; i <  edges.length; i++){
             for (let j = i+1; j < edges.length; j++){
                 if (j === i + 1){
-                    if (adjacentEdgesOverlap(edges[i].start, edges[i].end, edges[j].end)){
+                    if (adjacentEdgesOverlap(edges[i].start, edges[i].end, edges[j].end, tolerance)){
                         return true
                     }
                     continue
                 }
                 if (gardenFinished.value && i === 0 && j === edges.length - 1){
-                    if (adjacentEdgesOverlap(edges[j].start, edges[j].end, edges[i].end)){
+                    if (adjacentEdgesOverlap(edges[j].start, edges[j].end, edges[i].end, tolerance)){
                         return true
                     }
                     continue
@@ -390,7 +410,7 @@ import { ref, computed, nextTick } from 'vue'
         return false
     }
 
-    function adjacentEdgesOverlap(a,b,c){
+    function adjacentEdgesOverlap(a,b,c, tolerance = VISUAL_OVERLAP_TOLERANCE){
         const dotProduct = ((a.x-b.x)*(c.x-b.x))+((a.y-b.y)*(c.y-b.y))
         const lengthAB = Math.hypot(b.x - a.x, b.y - a.y)
 
@@ -400,10 +420,56 @@ import { ref, computed, nextTick } from 'vue'
 
         const perpendicularDistance = Math.abs(orientation(a,b,c)) / lengthAB
 
-        if (perpendicularDistance <= 2 && dotProduct > 0){
+        if (perpendicularDistance <= tolerance && dotProduct > 0){
             return true
         }
         return false
+    }
+
+    function isCollinear(a,b,c){
+        const lengthAB = Math.hypot(b.x - a.x, b.y - a.y)
+        if (lengthAB === 0){
+            return false
+        }
+
+        const perpendicularDistance = Math.abs(orientation(a, b, c))/lengthAB
+        
+        return perpendicularDistance <= GEOMETRY_EPSILON
+    }
+
+    function orientationSign(a, b, c){
+        const lengthAB = Math.hypot(b.x -a.x, b.y - a.y)
+        if (lengthAB === 0){
+            return 0
+        }
+
+        const signedPerpDistance = orientation(a,b,c) / lengthAB
+        if (signedPerpDistance > GEOMETRY_EPSILON){
+            return 1
+        }
+        if (signedPerpDistance < -GEOMETRY_EPSILON){
+            return -1
+        }
+        return 0
+    }
+
+    function calcGardenArea(){
+        const vertices = gardenVertices.value
+        if (vertices.length < 3){
+            return 0
+        }
+
+        let sum = 0
+        for (let i = 0; i < vertices.length; i++){
+            const next = (i+1) % vertices.length
+            const current = vertices[i]
+            const nextVertex = vertices[next]
+
+            sum += current.x * nextVertex.y - nextVertex.x * current.y
+        }
+        const areaPixelsSquared = Math.abs(sum)/2
+        const areaMetresSquares = areaPixelsSquared / (pixelsPerMetre**2)
+        return areaMetresSquares
     }
 
 </script>
@@ -526,6 +592,7 @@ import { ref, computed, nextTick } from 'vue'
     <p v-if="gardenError" style="color: red;">{{ gardenError }}</p>
 
     <p>Self-intersection detected: {{ hasSelfIntersection() }}</p>
+    <p>Garden area: {{ calcGardenArea().toFixed(2) }} m²</p>
     </div>
 </template>
 
