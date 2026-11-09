@@ -7,7 +7,7 @@ import { ref, computed, nextTick } from 'vue'
     const gardenFinished = ref(false)
     const pixelsPerMetre = 40
     const GEOMETRY_EPSILON = 1e-9
-    const VISUAL_OVERLAP_TOLERANCE = 2
+    const VISUAL_OVERLAP_TOLERANCE = 5
     const mousePosition = ref(null)
     const isDraggingVertex = ref(false)
     const selectedEdgeIndex = ref(null)
@@ -144,18 +144,8 @@ import { ref, computed, nextTick } from 'vue'
             }
         }
 
-        if (gardenVertices.value.length >= 2){
-            const a = gardenVertices.value.at(-2)
-            const b = gardenVertices.value.at(-1)
-
-            const lengthAB = Math.hypot(b.x - a.x, b.y - a.y)
-            const perpendicularDistance = Math.abs(orientation(a,b, position)) / lengthAB
-
-            console.log({
-                perpendicularDistance, overlap: adjacentEdgesOverlap(a, b, position, VISUAL_OVERLAP_TOLERANCE)
-            })
-        }
         gardenVertices.value.push(position)
+
         if (hasSelfIntersection(VISUAL_OVERLAP_TOLERANCE)) {
             gardenVertices.value.pop()
             gardenError.value = 'Point will create an invalid garden boundary.'   
@@ -183,9 +173,14 @@ import { ref, computed, nextTick } from 'vue'
             return
         }
 
+        if (calcGardenArea() <= 0){
+            gardenError.value = 'Garden must have a non-zero area'
+            return
+        }
+
         gardenFinished.value = true
 
-        if (hasSelfIntersection()){
+        if (hasSelfIntersection(VISUAL_OVERLAP_TOLERANCE)){
             gardenFinished.value = false
             gardenError.value = 'Garden edges cannot cross each other.'
             return
@@ -234,7 +229,8 @@ import { ref, computed, nextTick } from 'vue'
         gardenVertices.value[index].x = position.x
         gardenVertices.value[index].y = position.y
 
-        if (hasSelfIntersection(VISUAL_OVERLAP_TOLERANCE)){
+        if (hasSelfIntersection(VISUAL_OVERLAP_TOLERANCE) || 
+        (gardenFinished.value && calcGardenArea() <= 0)){
             gardenVertices.value[index].x = oldX
             gardenVertices.value[index].y = oldY
             event.target.position({
@@ -330,7 +326,8 @@ import { ref, computed, nextTick } from 'vue'
         end.x = newX
         end.y = newY
 
-        if (hasSelfIntersection(VISUAL_OVERLAP_TOLERANCE)){
+        if (hasSelfIntersection(VISUAL_OVERLAP_TOLERANCE) ||
+        (gardenFinished.value && calcGardenArea() <= 0)){
             end.x = oldX
             end.y = oldY
             cancelEdgeEdit()
