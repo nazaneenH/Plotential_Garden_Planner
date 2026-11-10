@@ -8,6 +8,16 @@ defineProps({
     selectedEdgeIndex: Number,
     previewLabelPosition: Object,
     previewEdgeLength: Number,
+
+    interactive: {
+        type: Boolean,
+        default: true
+    },
+
+    confirmed: {
+        type: Boolean,
+        default: false
+    }
 })
 
 const emit= defineEmits([
@@ -22,16 +32,18 @@ const emit= defineEmits([
 
 
 <template>
-    <v-group>
+    <v-group :config="{listening: interactive}">
         <v-line :config="{
             points: linePoints,
-            stroke: 'blue',
+            stroke:  'darkgreen',
             strokeWidth: 2,
-            closed: finished
+            closed: finished,
+            fill: confirmed ? 'rgba(144, 238, 144, 0.3)' : undefined,
+            listening: false
         }" />
         <v-line :config="{
             points: previewLinePoints,
-            stroke: 'lightblue',
+            stroke: 'lightGreen',
             strokeWidth: 2,
             dash: [6, 4],
             listening: false
@@ -65,7 +77,7 @@ const emit= defineEmits([
                 width: 80,
                 align: 'center',
                 fontSize: 14,
-                fill: 'steelblue',
+                fill: 'seagreen',
                 listening: false
             }"
         />
@@ -80,8 +92,8 @@ const emit= defineEmits([
                 x: vertex.x,
                 y: vertex.y,
                 radius: index === 0 ? 12 : 5,
-                fill: index === 0 ? 'orange' : 'pink',
-                draggable: true
+                fill: index === 0 ? 'grey' : 'lightgrey',
+                draggable: interactive
             }"
         />
     </v-group>
