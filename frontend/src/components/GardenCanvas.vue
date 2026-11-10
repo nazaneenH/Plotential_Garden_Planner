@@ -1,6 +1,7 @@
 <script setup>
-import { GEOMETRY_EPSILON, VISUAL_OVERLAP_TOLERANCE, segmentsIntersect, adjacentEdgesOverlap, hasSelfIntersection, calcGardenArea} from '../utils/polygonGeometry'
+import { VISUAL_OVERLAP_TOLERANCE, hasSelfIntersection, calcGardenArea} from '../utils/polygonGeometry'
 import { ref, computed, nextTick } from 'vue'
+import GardenPolygon from './GardenPolygon.vue'
 
 
     const stageConfig = {width: 800, height: 500,}
@@ -380,70 +381,21 @@ import { ref, computed, nextTick } from 'vue'
                 />
             </v-layer>
             <v-layer>
-                <v-line :config="{
-                    points: linePoints,
-                    stroke: 'blue',
-                    strokeWidth: 2,
-                    closed: gardenFinished
-                }"
+                <GardenPolygon
+                    :vertices="gardenVertices"
+                    :line-points="linePoints"
+                    :finished="gardenFinished"
+                    :preview-line-points="previewLinePoints"
+                    :edge-labels="edgeLabels"
+                    :selected-edge-index="selectedEdgeIndex"
+                    :preview-label-position="previewLabelPosition"
+                    :preview-edge-length="previewEdgeLength"
+                    @vertex-click="handleVertexClick"
+                    @vertex-drag="handleVertexDrag"
+                    @vertex-drag-start="handleVertexDragStart"
+                    @vertex-drag-end="handleVertexDragEnd"
+                    @edge-label-click="handleEdgeLabelClick"
                 />
-                <v-line :config="{
-                    points: previewLinePoints,
-                    stroke: 'lightblue',
-                    strokeWidth: 2,
-                    dash: [6, 4],
-                    listening: false,
-                }"
-                />
-                <v-text
-                    v-for="(label, index) in edgeLabels"
-                    :key="index"
-                    @click="handleEdgeLabelClick(label.edgeIndex, $event)"
-                    :config="{
-                        x: label.labelX,
-                        y: label.labelY,
-                        offsetX: 40, 
-                        offsetY: 8,
-                        text: label.lengthM.toFixed(2) + ' m',
-                        width: 80,
-                        align: 'center',
-                        fontSize: 14,
-                        fill: 'black',
-                        listening: true,
-                        visible: selectedEdgeIndex !== label.edgeIndex
-                    }"
-                />
-                <v-text
-                    v-if="previewLabelPosition"
-                    :config="{
-                        x: previewLabelPosition.labelX,
-                        y: previewLabelPosition.labelY,
-                        offsetX: 40,
-                        offsetY: 8,
-                        text: previewEdgeLength.toFixed(2) + ' m',
-                        width: 80,
-                        align: 'center',
-                        fontSize: 14,
-                        fill: 'steelblue',
-                        listening: false,
-                    }"
-                />
-                <v-circle
-                    v-for="(vertex, index) in gardenVertices"
-                        :key="index"
-                        @click="handleVertexClick(index, $event)"
-                        @dragmove="handleVertexDrag(index, $event)"
-                        @dragstart="handleVertexDragStart"
-                        @dragend="handleVertexDragEnd"
-                        :config="{
-                            x: vertex.x,
-                            y: vertex.y,
-                            radius: index === 0 ? 12 : 5,
-                            fill: index === 0 ? 'orange' : 'pink',
-                            draggable: true,
-                        }"
-                />
-
             </v-layer>
         </v-stage>
         <input
