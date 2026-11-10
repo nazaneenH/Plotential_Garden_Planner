@@ -7,7 +7,7 @@ import { ref, computed, nextTick } from 'vue'
     const gardenFinished = ref(false)
     const pixelsPerMetre = 40
     const GEOMETRY_EPSILON = 1e-9
-    const VISUAL_OVERLAP_TOLERANCE = 5
+    const VISUAL_OVERLAP_TOLERANCE = 4
     const mousePosition = ref(null)
     const isDraggingVertex = ref(false)
     const selectedEdgeIndex = ref(null)
@@ -139,11 +139,13 @@ import { ref, computed, nextTick } from 'vue'
             const last = gardenVertices.value.at(-1)
             const distance = Math.hypot(position.x - last.x, position.y - last.y)
 
-            if (distance < 1){
+            const minimumDistance = gardenVertices.value.length === 1 ? 17 : 10
+            if (distance < minimumDistance){
                 return
             }
         }
 
+        gardenError.value = ''
         gardenVertices.value.push(position)
 
         if (hasSelfIntersection(VISUAL_OVERLAP_TOLERANCE)) {
@@ -191,6 +193,7 @@ import { ref, computed, nextTick } from 'vue'
         gardenVertices.value = []
         gardenFinished.value = false
         selectedEdgeIndex.value = null
+        gardenError.value = ''
     }
 
     function handleVertexDrag(index, event){
@@ -410,14 +413,16 @@ import { ref, computed, nextTick } from 'vue'
     function adjacentEdgesOverlap(a,b,c, tolerance = VISUAL_OVERLAP_TOLERANCE){
         const dotProduct = ((a.x-b.x)*(c.x-b.x))+((a.y-b.y)*(c.y-b.y))
         const lengthAB = Math.hypot(b.x - a.x, b.y - a.y)
+        const lengthBC = Math.hypot(c.x - b.x, c.y - b.y)
 
-        if (lengthAB === 0){
+        if (lengthAB === 0 || lengthBC === 0){
             return false
         }
 
         const perpendicularDistance = Math.abs(orientation(a,b,c)) / lengthAB
+        const perpendicularDistanceC = Math.abs(orientation(b,c,a))/lengthBC
 
-        if (perpendicularDistance <= tolerance && dotProduct > 0){
+        if ((perpendicularDistance <= tolerance || perpendicularDistanceC <= tolerance )&& dotProduct > 0){
             return true
         }
         return false
@@ -588,7 +593,6 @@ import { ref, computed, nextTick } from 'vue'
     <button @click="clearGarden"> Clear Garden</button>
     <p v-if="gardenError" style="color: red;">{{ gardenError }}</p>
 
-    <p>Self-intersection detected: {{ hasSelfIntersection() }}</p>
     <p>Garden area: {{ calcGardenArea().toFixed(2) }} m²</p>
     </div>
 </template>
