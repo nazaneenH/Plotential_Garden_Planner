@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue'
+import { ref, computed } from 'vue'
 
 const props = defineProps({
     vertices: {
@@ -17,14 +17,28 @@ const props = defineProps({
     pixelsPerMetre: {
         type: Number,
         required: true
+    },
+    selected: {
+        type: Boolean,
+        default: false
+    },
+    selectable: {
+        type: Boolean,
+        default: true
     }
 })
 
-const emit = defineEmits(['finish'])
+const emit = defineEmits([
+    'finish', 
+    'select', 
+    'vertex-drag',
+    'edge-label-click'
+])
+const isDraggingVertex = ref(false)
 
 const linePoints = computed(() => props.vertices.flatMap(vertex => [vertex.x, vertex.y]))
 const previewLinePoints = computed(() => {
-    if (props.finished || !props.mousePosition || props.vertices.length === 0){
+    if (props.finished || isDraggingVertex.value || !props.mousePosition || props.vertices.length === 0){
         return []
     }
     const last = props.vertices.at(-1)
@@ -36,14 +50,20 @@ const edgeLabels = computed (() => {
     const vertices = props.vertices
     
     for (let i = 0; i < vertices.length -1; i++){
-        labels.push(createEdgeLabel(vertices[i], vertices[i+1]))
+        const label = createEdgeLabel(vertices[i], vertices[i+1])
+        if (label){
+            labels.push({...label, edgeIndex: i})
+        }
     }
 
     if(props.finished && vertices.length >= 3){
-        labels.push(createEdgeLabel(vertices.at(-1), vertices[0]))
+        const label = createEdgeLabel(vertices.at(-1), vertices[0])
+        if (label){
+            labels.push({...label, edgeIndex: vertices.length -1})
+        }
     }
 
-    return labels.filter(label => label !== null)
+    return labels
 })
 
 const previewLabel = computed(() => {
@@ -76,20 +96,41 @@ function handleVertexClick(index, event){
     event.cancelBubble = true
     if (index === 0 && !props.finished && props.vertices.length >= 3){
         emit('finish')
+    }else if (props.finished && props.selectable){
+        emit('select')
     }
 }
+
+function handlePolygonClick(event){
+    if (!props.finished || !props.selectable){
+        return
+    }
+    event.cancelBubble = true
+    emit('select')
+}
+
+function handleEdgeLabelClick(label, event){
+    if (props.finished && !props.selectable){
+        return
+    }
+    event.cancelBubble = true
+    emit('edge-label-click', label)
+}
+
 </script>
 
 
 <template>
     <v-group>
-        <v-line :config="{
+        <v-line 
+        @click="handlePolygonClick"
+        :config="{
             points: linePoints,
-            stroke: 'grey',
-            strokeWidth: 2,
+            stroke: selected ? 'red' : 'grey',
+            strokeWidth: selected ? 3 : 2,
             closed: finished,
             fill: finished ? 'rgba(128, 128, 128, 0.2)' : undefined,
-            listening: false
+            listening: finished && selectable
         }"/>
         <v-line :config="{
             points: previewLinePoints,
@@ -100,7 +141,8 @@ function handleVertexClick(index, event){
         }" />
         <v-text 
             v-for="(label, index) in edgeLabels"
-            :key="index"
+            :key="label.edgeIndex"
+            @click="handleEdgeLabelClick(label, $event)"
             :config="{
                 x: label.x,
                 y: label.y,
@@ -111,7 +153,7 @@ function handleVertexClick(index, event){
                 align: 'center',
                 fontSize: 14,
                 fill: 'dimgray',
-                listening: false
+                listening: !finished || selectable
             }"
         />
         <v-text 
@@ -133,12 +175,16 @@ function handleVertexClick(index, event){
             v-for="(vertex, index) in vertices"
             :key="index"
             @click="handleVertexClick(index, $event)"
+            @dragmove="emit('vertex-drag', index, $event)"
+            @dragstart="isDraggingVertex = true"
+            @dragend="isDraggingVertex = false"
             :config="{
                 x: vertex.x,
                 y: vertex.y,
                 radius: index === 0 ? 9:5,
                 fill: index === 0 ? 'dimgray' : 'grey',
-                listening: !finished
+                listening: !finished || selectable,
+                draggable: !finished || selectable
             }"
         />
     </v-group>

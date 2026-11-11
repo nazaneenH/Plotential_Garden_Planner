@@ -129,3 +129,54 @@ export function calcGardenArea(vertices, pixelsPerMetre){
     const areaMetresSquares = areaPixelsSquared / (pixelsPerMetre**2)
     return areaMetresSquares
 }
+
+export function isValidVertexMove(vertices, vertexIndex, newPosition, options){
+    const {
+        canvasWidth,
+        canvasHeight,
+        pixelsPerMetre,
+        closed,
+        firstVertexRadius
+    } = options
+
+    const {x, y} = newPosition
+
+    if (vertexIndex < 0 || vertexIndex >= vertices.length || !Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > canvasWidth || y < 0 || y > canvasHeight){
+        return false
+    }
+
+    const currentRadius = vertexIndex === 0 ? firstVertexRadius : 5
+
+    for (const[index, vertex] of vertices.entries()){
+        if (index === vertexIndex){
+            continue
+        }
+
+        const otherRadius = index === 0 ? firstVertexRadius : 5
+        const distance = Math.hypot(x - vertex.x,  y-vertex.y)
+
+        if (distance < currentRadius + otherRadius){
+            return false
+        }
+    }
+
+    const updatedVertices = vertices.map((vertex, index) => index === vertexIndex ? {x,y} : vertex)
+    const edges = []
+
+    for (let i = 0; i < updatedVertices.length - 1; i++){
+        edges.push({start: updatedVertices[i],end: updatedVertices[i+1]})
+    }
+
+    if (closed && updatedVertices.length >= 3){
+        edges.push({start: updatedVertices.at(-1), end: updatedVertices[0]})
+    }
+
+    if (hasSelfIntersection(edges, VISUAL_OVERLAP_TOLERANCE, closed)){
+        return false
+    }
+
+    if (closed && calcGardenArea(updatedVertices, pixelsPerMetre) <= 0){
+        return false
+    }
+    return true
+}
