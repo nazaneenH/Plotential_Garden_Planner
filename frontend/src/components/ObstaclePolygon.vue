@@ -32,7 +32,8 @@ const emit = defineEmits([
     'finish', 
     'select', 
     'vertex-drag',
-    'edge-label-click'
+    'edge-label-click',
+    'move'
 ])
 const isDraggingVertex = ref(false)
 
@@ -117,11 +118,26 @@ function handleEdgeLabelClick(label, event){
     emit('edge-label-click', label)
 }
 
+function handleGroupDragEnd(event){
+    if (event.target !== event.currentTarget){
+        return
+    }
+
+    const group = event.target
+    const{ x, y } = group.position()
+    group.position({x: 0, y: 0})
+    if (!props.finished || !props.selectable || !props.selected){
+        return
+    }
+
+    emit('move', { dx: x, dy: y})
+}
+
 </script>
 
 
 <template>
-    <v-group>
+    <v-group @dragend="handleGroupDragEnd" :config="{draggable: finished && selectable && selected}">
         <v-line 
         @click="handlePolygonClick"
         :config="{

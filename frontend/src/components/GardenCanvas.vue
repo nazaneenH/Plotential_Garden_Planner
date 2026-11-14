@@ -3,7 +3,7 @@ import { VISUAL_OVERLAP_TOLERANCE, hasSelfIntersection, calcGardenArea, isValidV
 import { ref, computed, nextTick } from 'vue'
 import GardenPolygon from './GardenPolygon.vue'
 import ObstaclePolygon from './ObstaclePolygon.vue'
-
+import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPointStrictlyInPolygon, segmentPassesThroughInterior} from '../utils/polygonGeometry'
 
     const stageConfig = {width: 800, height: 500,}
     const gardenVertices = ref([])
@@ -136,25 +136,67 @@ import ObstaclePolygon from './ObstaclePolygon.vue'
     })
 
     function handleStageClick(event){
+
+        const stage = event.target.getStage()
+
+        if(gardenConfirmed.value && drawingMode.value === 'garden' && event.target === stage){
+            selectedObstacleIndex.value = null
+        }
+
+        if (selectedEdgeIndex.value !== null || selectedObstacleEdge.value !== null){
+            cancelEdgeEdit()
+            cancelObstacleEdgeEdit()
+            return
+        }
+
         if (drawingMode.value === 'obstacle'){
             const stage = event.target.getStage()
             const position = stage.getPointerPosition()
 
-            if (position){
-                currentObstacleVertices.value.push({x: position.x, y:position.y})
+            if (!position){
+                return
             }
+
+            if (event.target !== stage){
+                return
+            }
+
+            const point = { x: position.x, y: position.y}
+            const insideObstacle = obstacles.value.some(obstacle => isPointStrictlyInPolygon(point, obstacle.vertices))
+
+            if (insideObstacle){
+                gardenError.value = 'Cannot place point inside an existing obstacle.'
+                return
+            }
+
+            const previousVertex = currentObstacleVertices.value.at(-1)
+
+            if (previousVertex){
+                const crossesObstacle = obstacles.value.some(obstacle => segmentPassesThroughInterior(previousVertex, point, obstacle.vertices))
+                if (crossesObstacle){
+                    gardenError.value = 'Obstacle edges cannot pass through existing obstacles'
+                return
+            }
+            }
+
+            const proposedVertices = [...currentObstacleVertices.value, {x: position.x, y: position.y}]
+
+            if (!isOpenLineInPolygon(proposedVertices, gardenVertices.value)){
+                gardenError.value = 'Obstacle must stay inside the garden'
+                return
+            }
+
+            currentObstacleVertices.value.push({x: position.x, y: position.y})
+            gardenError.value = ''
             return
         }
+
+        
 
         if (gardenFinished.value){
             return
         }
 
-        if (selectedEdgeIndex.value !== null){
-            cancelEdgeEdit()
-        }
-
-        const stage = event.target.getStage()
         const position = stage.getPointerPosition()
 
         if (gardenVertices.value.length > 0){
@@ -184,6 +226,11 @@ import ObstaclePolygon from './ObstaclePolygon.vue'
 
     function handleVertexClick(index, event){
         event.cancelBubble = true
+
+        if (selectedEdgeIndex.value !== null){
+            cancelEdgeEdit()
+            return
+        }
 
         if (index === 0 && !gardenFinished.value && gardenVertices.value.length >= 3){
             finishGarden()
@@ -339,6 +386,11 @@ import ObstaclePolygon from './ObstaclePolygon.vue'
             return
         }
 
+        if (obstaclesConfirmed.value){
+            gardenError.value = 'Obstacles have already been confirmed'
+            return
+        }
+
         cancelObstacleEdgeEdit()
 
         currentObstacleVertices.value = []
@@ -352,6 +404,15 @@ import ObstaclePolygon from './ObstaclePolygon.vue'
         currentObstacleVertices.value=[]
         drawingMode.value = 'garden'
         gardenError.value= ''
+    }
+
+    function overlapsExisitingObstacle(candidateVertices, excludedIndex = null){
+        return obstacles.value.some((obstacle, index) => {
+            if (index === excludedIndex){
+                return false
+            }
+            return polygonsInteriorOverlap(candidateVertices, obstacle.vertices)
+        })
     }
     
     function finishObstacle(){
@@ -376,6 +437,16 @@ import ObstaclePolygon from './ObstaclePolygon.vue'
 
         if (hasSelfIntersection(edges, VISUAL_OVERLAP_TOLERANCE, true)){
             gardenError.value = 'Obstacle edges cannot intersect or overlap.'
+            return
+        }
+        
+        if(!isPolygonInPolygon(vertices, gardenVertices.value)){
+            gardenError.value = 'The obstacle must be completely inside the garden boundary'
+            return
+        }
+
+        if (overlapsExisitingObstacle(vertices)){
+            gardenError.value = 'This obstacle overlaps an existing obstacle'
             return
         }
 
@@ -417,7 +488,6 @@ import ObstaclePolygon from './ObstaclePolygon.vue'
     }
 
     function handleObstacleVertexDrag(obstacleIndex, vertexIndex, event){
-        console.log('Obstacle vertex drag detected:', obstacleIndex, vertexIndex)
         const obstacle = obstacles.value[obstacleIndex]
         if (!obstacle){
             return
@@ -433,14 +503,35 @@ import ObstaclePolygon from './ObstaclePolygon.vue'
             drawingMode.value === 'garden' && 
             isValidVertexMove(obstacle.vertices, vertexIndex, position, {canvasWidth: stageConfig.width, canvasHeight: stageConfig.height, pixelsPerMetre, closed: true, firstVertexRadius: 9})
         
-        console.log('Movement valid: ', valid)
-        if (!valid){
+
+        const proposedVertices = obstacle.vertices.map((vertex, index) => index === vertexIndex ? { x: position.x, y: position.y} : vertex)
+        const isContained = valid && isPolygonInPolygon(proposedVertices, gardenVertices.value)
+        const isOverlapping = valid && isContained && overlapsExisitingObstacle(proposedVertices, obstacleIndex)
+
+        if (!valid || !isContained || isOverlapping){
             event.target.position({ x: vertex.x, y: vertex.y})
             return
         }
         obstacle.vertices = obstacle.vertices.map((currentVertex, index) => index === vertexIndex ? {x: position.x, y: position.y}: currentVertex)
 
         selectedObstacleIndex.value = obstacleIndex
+    }
+
+    function isUnfinishedObstacleClear(vertices){
+        return obstacles.value.every(obstacle => {
+            const hasInsideVertex = vertices.some(vertex => isPointStrictlyInPolygon(vertex, obstacle.vertices))
+            
+            if (hasInsideVertex){
+                return false
+            }
+
+            for (let i=0; i< vertices.length -1; i++){
+                if (segmentPassesThroughInterior(vertices[i], vertices[i+1], obstacle.vertices)){
+                    return false
+                }
+            }
+            return true
+        })
     }
 
     function handleCurrentObstacleVertexDrag(vertexIndex, event){
@@ -456,8 +547,12 @@ import ObstaclePolygon from './ObstaclePolygon.vue'
         const position = event.target.position()
         const valid = isValidVertexMove(currentObstacleVertices.value, vertexIndex, position, {
             canvasWidth: stageConfig.width, canvasHeight: stageConfig.height, pixelsPerMetre, closed: false, firstVertexRadius: 9})
-        
-        if(!valid){
+
+        const proposedVertices = currentObstacleVertices.value.map((vertex, index) => index === vertexIndex ? {x: position.x, y: position.y} : vertex)
+        const isContained = valid && isOpenLineInPolygon(proposedVertices, gardenVertices.value)
+        const isClear = isContained && isUnfinishedObstacleClear(proposedVertices)
+
+        if(!valid || !isContained || !isClear){
             event.target.position({x: vertex.x, y: vertex.y})
             return
         }
@@ -558,8 +653,13 @@ import ObstaclePolygon from './ObstaclePolygon.vue'
             firstVertexRadius: 9}
         )
 
-        if (!valid) {
-            gardenError.value = 'This length would create an invalid obstacle.'
+        const proposedVertices = vertices.map((vertex, index) => index === endIndex ? newPosition : vertex)
+        const isContained = valid && ( isCurrent ? isOpenLineInPolygon(proposedVertices, gardenVertices.value) : isPolygonInPolygon(proposedVertices, gardenVertices.value))
+        const isOverlapping = valid && isContained && !isCurrent && overlapsExisitingObstacle(proposedVertices, selection.obstacleIndex)
+        const isClear = !isCurrent || (isContained && isUnfinishedObstacleClear(proposedVertices))
+
+        if (!valid || !isContained || isOverlapping || !isClear) {
+            gardenError.value = 'This change would create an invalid obstacle or overlapping obstacle.'
             return
         }
 
@@ -577,6 +677,41 @@ import ObstaclePolygon from './ObstaclePolygon.vue'
     function cancelObstacleEdgeEdit() {
         selectedObstacleEdge.value = null
         newObstacleEdgeLengthMetres.value = null
+    }
+
+    function handleObstacleMove(obstacleIndex, {dx, dy}){
+        if (obstaclesConfirmed.value || drawingMode.value !== 'garden'){
+            return
+        }
+
+        const obstacle = obstacles.value[obstacleIndex]
+        if (!obstacle){
+            return
+        }
+
+        const proposedVertices = obstacle.vertices.map(vertex => ({ x: vertex.x + dx, y: vertex.y + dy}))
+        const insideCanvas = proposedVertices.every(vertex => vertex.x >= 0 && vertex.x <= stageConfig.width && vertex.y >= 0 && vertex.y <= stageConfig.height)
+        const isContained = insideCanvas && isPolygonInPolygon(proposedVertices, gardenVertices.value)
+        const isOverlapping = isContained && overlapsExisitingObstacle(proposedVertices, obstacleIndex)
+
+        if (!isContained || isOverlapping){
+            gardenError.value = 'Cannot move the obstacle outside the garden or into another obstacle'
+            return
+        }
+
+        obstacle.vertices = proposedVertices
+        selectedObstacleIndex.value = obstacleIndex
+        gardenError.value = ''
+    }
+
+    function confirmAllObstacles(){
+        if (!gardenConfirmed.value || obstaclesConfirmed.value || drawingMode.value === 'obstacle'){
+            return
+        }
+        cancelObstacleEdgeEdit()
+        selectedObstacleIndex.value = null
+        obstaclesConfirmed.value = true
+        gardenError.value =''
     }
 
 </script>
@@ -626,6 +761,7 @@ import ObstaclePolygon from './ObstaclePolygon.vue'
                 />
                 <ObstaclePolygon 
                     v-for="(obstacle, index) in obstacles"
+
                     :key="index"
                     :vertices="obstacle.vertices"
                     :finished="true"
@@ -635,6 +771,7 @@ import ObstaclePolygon from './ObstaclePolygon.vue'
                     @select="selectedObstacleIndex = index"
                     @vertex-drag="(vertexIndex, event) => handleObstacleVertexDrag(index, vertexIndex, event)"
                     @edge-label-click="label => handleObstacleEdgeLabelClick(index, label)"
+                    @move="offset => handleObstacleMove(index, offset)"
                 />
                 <ObstaclePolygon
                     v-if="drawingMode === 'obstacle'"
@@ -693,9 +830,10 @@ import ObstaclePolygon from './ObstaclePolygon.vue'
     <button :disabled="drawingMode === 'garden' ? gardenFinished || gardenConfirmed || gardenVertices.length === 0 : currentObstacleVertices.length === 0"
     @click="undoLastPoint">Undo Last Point</button>
     <button @click="clearGarden"> Clear Garden</button>
-    <button @click="startObstacleDrawing" :disabled="!gardenConfirmed || drawingMode === 'obstacle'">Add Obstacle</button>
+    <button @click="startObstacleDrawing" :disabled="!gardenConfirmed || drawingMode === 'obstacle' || obstaclesConfirmed">Add Obstacle</button>
     <button v-if="drawingMode === 'obstacle'" @click="cancelObstacleDrawing">Cancel Obstacle</button>
     <button :disabled="selectedObstacleIndex === null || drawingMode === 'obstacle' || obstaclesConfirmed" @click="deleteSelectedObstacle">Delete Selected Obstacle</button>
+    <button v-if="gardenConfirmed && !obstaclesConfirmed && drawingMode === 'garden'" @click="confirmAllObstacles">Confirm all obstacles</button>
     <p v-if="gardenError" style="color: red;">{{ gardenError }}</p>
 
     <p>Garden area: {{ calcGardenArea(gardenVertices, pixelsPerMetre).toFixed(2) }} m²</p>
