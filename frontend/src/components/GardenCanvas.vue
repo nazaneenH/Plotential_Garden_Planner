@@ -708,6 +708,39 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
         if (!gardenConfirmed.value || obstaclesConfirmed.value || drawingMode.value === 'obstacle'){
             return
         }
+
+        for (const [index, obstacle] of obstacles.value.entries()){
+            const vertices = obstacle.vertices
+
+            if (vertices.length < 3){
+                gardenError.value = 'Obstacle ${index+1} must have at least three vertices'
+                return
+            }
+
+            const edges = vertices.map((start, i) => ({
+                start, end: vertices[(i+1) % vertices.length]
+            }))
+
+            const hasValidArea = calcGardenArea(vertices, pixelsPerMetre) > 0
+            const hasInvalidEdges = hasSelfIntersection(edges, VISUAL_OVERLAP_TOLERANCE, true)
+            const isContained = isPolygonInPolygon(vertices, gardenVertices.value)
+
+            if (!hasValidArea || hasInvalidEdges || !isContained){
+                gardenError.value = `Obstacle ${index+1} has invalued geometry or extends outside the gardens`
+                return
+            }
+
+            for (let i=0; i < obstacles.value.length; i++){
+                for (let j=i+1; j < obstacles.value.length; j++){
+                    const first = obstacles.value[i].vertices
+                    const second = obstacles.value[j].vertices
+                    if (polygonsInteriorOverlap(first, second)){
+                        gardenError.value = `Obstacles ${i + 1} and ${j + 1} overlap.`
+                        return
+                    }
+                }
+            }
+        }
         cancelObstacleEdgeEdit()
         selectedObstacleIndex.value = null
         obstaclesConfirmed.value = true
