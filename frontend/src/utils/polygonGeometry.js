@@ -1,13 +1,13 @@
-export const GEOMETRY_EPSILON = 1e-9
-export const VISUAL_OVERLAP_TOLERANCE = 4
+export const GEOMETRY_EPSILON = 1e-9 //tolerance for floating point comparisons
+export const VISUAL_OVERLAP_TOLERANCE = 4 //pixel tolerance for edge validation
 
-//used to check point c's orientation given edge a->b
+//used to check which side of AB point C lies on
 export function orientation(a, b, c){
     const result = ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x))
     return result
 }
 
-
+//defines a point as left or right or on the edge
 export function orientationSign(a, b, c){
     const lengthAB = Math.hypot(b.x -a.x, b.y - a.y)
     if (lengthAB === 0){
@@ -24,7 +24,7 @@ export function orientationSign(a, b, c){
     return 0
 }
 
-
+//checks if point C is on the same line as AB
 export function isCollinear(a,b,c){
     const lengthAB = Math.hypot(b.x - a.x, b.y - a.y)
     if (lengthAB === 0){
@@ -36,7 +36,7 @@ export function isCollinear(a,b,c){
     return perpendicularDistance <= GEOMETRY_EPSILON
 }
 
-
+//checks if a point is on a segment
 export function isPointOnSegment(a, b, p){
     if (isCollinear(a, b, p)){
         if (p.x >= Math.min(a.x, b.x) - GEOMETRY_EPSILON && 
@@ -49,7 +49,7 @@ export function isPointOnSegment(a, b, p){
     return false
 }
 
-
+//detects if segmenmts intersect
 export function segmentsIntersect(a, b, c, d){
     const o1 = orientationSign(a,b,c)
     const o2 = orientationSign(a,b,d)
@@ -68,7 +68,7 @@ export function segmentsIntersect(a, b, c, d){
     return false
 }
 
-
+//detects segments that double back in the smae direction
 export function adjacentEdgesOverlap(a,b,c, tolerance = VISUAL_OVERLAP_TOLERANCE){
     const dotProduct = ((a.x-b.x)*(c.x-b.x))+((a.y-b.y)*(c.y-b.y))
     const lengthAB = Math.hypot(b.x - a.x, b.y - a.y)
@@ -87,7 +87,7 @@ export function adjacentEdgesOverlap(a,b,c, tolerance = VISUAL_OVERLAP_TOLERANCE
     return false
 }
 
-
+//rejects polygons/lines that overlap or cross
 export function hasSelfIntersection(edges, tolerance = GEOMETRY_EPSILON, isClosed = false){
         for (let i = 0; i <  edges.length; i++){
             for (let j = i+1; j < edges.length; j++){
@@ -112,6 +112,7 @@ export function hasSelfIntersection(edges, tolerance = GEOMETRY_EPSILON, isClose
     }
 
 
+//calculates the area of the polygon , uses the shoelace formula
 export function calcGardenArea(vertices, pixelsPerMetre){
     if (vertices.length < 3){
         return 0
@@ -130,6 +131,7 @@ export function calcGardenArea(vertices, pixelsPerMetre){
     return areaMetresSquares
 }
 
+//validates a vertext position
 export function isValidVertexMove(vertices, vertexIndex, newPosition, options){
     const {
         canvasWidth,
@@ -181,6 +183,7 @@ export function isValidVertexMove(vertices, vertexIndex, newPosition, options){
     return true
 }
 
+//uses ray casting to test if a point is inside or on a boundary
 export function isPointInPolygon(point, vertices){
     if(vertices.length < 3){
         return false
@@ -212,6 +215,7 @@ export function isPointInPolygon(point, vertices){
     return inside
 }
 
+//checks every vertes and part of the inner polyon is in the outer one
 export function isPolygonInPolygon(inner, outer){
     if (inner.length < 3 || outer.length < 3){
         return false
@@ -296,6 +300,7 @@ export function isPolygonInPolygon(inner, outer){
     return true
 }
 
+//validates a segment against a polygon, allows boudaries touching
 export function isSegmentInPolygon(a, b, polygon){
     if(!isPointInPolygon(a, polygon) || !isPointInPolygon(b, polygon)){
         return false
@@ -349,6 +354,7 @@ export function isSegmentInPolygon(a, b, polygon){
     return true
 }
 
+//checks every point and edge of an unfinished obstacle againast the garden
 export function isOpenLineInPolygon(vertices, gardenVertices){
     for (const vertex of vertices){
         if (!isPointInPolygon(vertex, gardenVertices)){
@@ -363,6 +369,7 @@ export function isOpenLineInPolygon(vertices, gardenVertices){
     return true
 }
 
+//tests polyogn interior, allows touching boundaries
 export function isPointStrictlyInPolygon(point, polygon){
     //point on boundary is not strictly inside
     for (let i = 0; i < polygon.length; i++){
@@ -376,6 +383,7 @@ export function isPointStrictlyInPolygon(point, polygon){
     return isPointInPolygon(point, polygon)
 }
 
+//returns the signes shoelace sum
 function signedDoubleArea(vertices){
     let sum = 0
 
@@ -388,6 +396,7 @@ function signedDoubleArea(vertices){
     return sum
 }
 
+//checks if the interiors of polygons overlap
 export function polygonsInteriorOverlap(first, second){
     if (first.length < 3 || second.length < 3){
         return false
@@ -446,6 +455,7 @@ export function polygonsInteriorOverlap(first, second){
         return true
     }
 
+    //check interior polygons edges
     function edgePassesThroughInside(source, other){
         for (let i = 0; i < source.length; i++){
             const a = source[i]
@@ -491,6 +501,7 @@ export function polygonsInteriorOverlap(first, second){
 
 }
 
+//checks if any part of a segment passes through a polygon interior
 export function segmentPassesThroughInterior(a, b, polygon){
     if (polygon.length < 3){
         return false

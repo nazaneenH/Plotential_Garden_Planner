@@ -1,4 +1,5 @@
 <script setup>
+//passed from the garden editor to control polygon
 defineProps({
     vertices: Array,
     linePoints: Array,
@@ -20,6 +21,7 @@ defineProps({
     }
 })
 
+//events emitted to the parent component when the user interacts with the garden
 const emit= defineEmits([
     'vertex-click',
     'vertex-drag',
@@ -32,7 +34,9 @@ const emit= defineEmits([
 
 
 <template>
+    <!-- groups the garden elements and disables interactions when editing is not allowed-->
     <v-group :config="{listening: interactive}">
+        <!--garden boundary and fill when confirmed-->
         <v-line :config="{
             points: linePoints,
             stroke:  'darkgreen',
@@ -41,6 +45,7 @@ const emit= defineEmits([
             fill: confirmed ? 'rgba(144, 238, 144, 0.3)' : undefined,
             listening: false
         }" />
+        <!--dashed line for edge preview-->
         <v-line :config="{
             points: previewLinePoints,
             stroke: 'lightGreen',
@@ -48,6 +53,7 @@ const emit= defineEmits([
             dash: [6, 4],
             listening: false
         }" />
+        <!-- displays the edge length labels, hides them when being edited-->
         <v-text
             v-for="(label, index) in edgeLabels"
             :key="index"
@@ -66,6 +72,7 @@ const emit= defineEmits([
                 visible: selectedEdgeIndex !== label.edgeIndex
             }"
         />
+        <!--displays length of preview edge-->
         <v-text
             v-if="previewLabelPosition"
             :config="{
@@ -81,6 +88,7 @@ const emit= defineEmits([
                 listening: false
             }"
         />
+        <!--draws draggable vertices, first vertex is larger-->
         <v-circle
             v-for="(vertex, index) in vertices"
             :key="index"

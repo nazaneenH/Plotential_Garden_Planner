@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed } from 'vue'
 
+//props passed from editor to control drawing + interaction
 const props = defineProps({
     vertices: {
         type: Array,
@@ -28,6 +29,7 @@ const props = defineProps({
     }
 })
 
+//events emitted to the parent component when the user interacts with the obstacles
 const emit = defineEmits([
     'finish', 
     'select', 
@@ -37,7 +39,9 @@ const emit = defineEmits([
 ])
 const isDraggingVertex = ref(false)
 
-const linePoints = computed(() => props.vertices.flatMap(vertex => [vertex.x, vertex.y]))
+const linePoints = computed(() => props.vertices.flatMap(vertex => [vertex.x, vertex.y])) //converts into coordinate format
+
+//draws preview line
 const previewLinePoints = computed(() => {
     if (props.finished || isDraggingVertex.value || !props.mousePosition || props.vertices.length === 0){
         return []
@@ -46,6 +50,7 @@ const previewLinePoints = computed(() => {
     return [last.x, last.y, props.mousePosition.x, props.mousePosition.y]
 })
 
+//creates edge length labels for each obstacle edge
 const edgeLabels = computed (() => {
     const labels = []
     const vertices = props.vertices
@@ -67,6 +72,7 @@ const edgeLabels = computed (() => {
     return labels
 })
 
+//calculates length for preview line
 const previewLabel = computed(() => {
     if (previewLinePoints.value.length !== 4){
         return null
@@ -74,6 +80,7 @@ const previewLabel = computed(() => {
     return createEdgeLabel(props.vertices.at(-1), props.mousePosition)
 })
 
+//creates edges length and puts it perpendicular to edge
 function createEdgeLabel(start, end){
     const dx = end.x - start.x
     const dy = end.y - start.y
@@ -93,6 +100,7 @@ function createEdgeLabel(start, end){
     }
 }
 
+//closes obstacle polygon when first vertex is clicked
 function handleVertexClick(index, event){
     event.cancelBubble = true
     if (index === 0 && !props.finished && props.vertices.length >= 3){
@@ -102,6 +110,7 @@ function handleVertexClick(index, event){
     }
 }
 
+//obstacle can be selected when finished
 function handlePolygonClick(event){
     if (!props.finished || !props.selectable){
         return
@@ -110,6 +119,7 @@ function handlePolygonClick(event){
     emit('select')
 }
 
+//notifies parent when obstacle edge is selected
 function handleEdgeLabelClick(label, event){
     if (props.finished && !props.selectable){
         return
@@ -118,6 +128,7 @@ function handleEdgeLabelClick(label, event){
     emit('edge-label-click', label)
 }
 
+//resets visual position and sends movement request to parent
 function handleGroupDragEnd(event){
     if (event.target !== event.currentTarget){
         return
@@ -137,7 +148,9 @@ function handleGroupDragEnd(event){
 
 
 <template>
+    <!--groups obstacle elements and lets the selected obstacle be dragged-->
     <v-group @dragend="handleGroupDragEnd" :config="{draggable: finished && selectable && selected}">
+        <!--draws the obstacle boundary, highlights when it is selected-->
         <v-line 
         @click="handlePolygonClick"
         :config="{
@@ -148,6 +161,7 @@ function handleGroupDragEnd(event){
             fill: finished ? 'rgba(128, 128, 128, 0.2)' : undefined,
             listening: finished && selectable
         }"/>
+        <!--displays preview line-->
         <v-line :config="{
             points: previewLinePoints,
             stroke: 'darkgrey',
@@ -155,6 +169,7 @@ function handleGroupDragEnd(event){
             dash: [6, 4],
             listening: false
         }" />
+        <!--displays length label-->
         <v-text 
             v-for="(label, index) in edgeLabels"
             :key="label.edgeIndex"
@@ -172,6 +187,7 @@ function handleGroupDragEnd(event){
                 listening: !finished || selectable
             }"
         />
+        <!--shows length of preview line-->
         <v-text 
             v-if="previewLabel"
             :config="{
@@ -187,6 +203,7 @@ function handleGroupDragEnd(event){
                 listening: false
             }"
         />
+        <!--draws obstacle vertices, first vertex is larger-->
         <v-circle
             v-for="(vertex, index) in vertices"
             :key="index"

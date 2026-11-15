@@ -30,7 +30,8 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
     const verticalGridPositions = Array.from({length: Math.floor(stageConfig.width / pixelsPerMetre) + 1}, (_, index) => index * pixelsPerMetre)
     const horizontalGridPositions = Array.from({length: Math.floor(stageConfig.height / pixelsPerMetre) + 1}, (_, index) => index * pixelsPerMetre)
 
-    const gardenEdges = computed(() => {
+    //garden edges built and calc lengths
+    const gardenEdges = computed(( ) => {
         const edges = []
         for(let i=0; i < gardenVertices.value.length-1; i++){
             const start = gardenVertices.value[i]
@@ -38,7 +39,6 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
 
             const lengthM = Math.hypot(end.x - start.x, end.y - start.y) / pixelsPerMetre
 
-            
             edges.push({start, end, lengthM})
         }
         if (gardenFinished.value && gardenVertices.value.length >= 3){
@@ -51,6 +51,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
         return edges
     })
 
+    //length labels put near edge midpoint
     const edgeLabels = computed(() => {
         const labels = []
 
@@ -67,7 +68,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
                 continue
             }
 
-            const normalX = dy / distance
+            const normalX = dy /  distance
             const normalY = -dx /distance
 
             const midpointX = (start.x + end.x) / 2
@@ -81,6 +82,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
         return labels
     })
 
+    //preview next edge before plotting
     const previewLinePoints = computed(() => {
         if (gardenFinished.value || mousePosition.value === null || gardenVertices.value.length === 0 || isDraggingVertex.value || selectedEdgeIndex.value !== null){
             return []
@@ -89,6 +91,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
         return [lastVertex.x, lastVertex.y, mousePosition.value.x, mousePosition.value.y]
     })
 
+    //shows length of preview line
     const previewEdgeLength = computed(() => {
         if (previewLinePoints.value.length !== 4){
             return 0
@@ -101,14 +104,15 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
         return lengthM
     })
 
-    const previewLabelPosition = computed(() => {
+    //ofsets the length label for clear viewing
+    const previewLabelPos = computed(() => {
         if (previewLinePoints.value.length !== 4){
             return null
         }
-        const [x1, y1, x2, y2] = previewLinePoints.value
+        const [x1, y1, x2, y2] =previewLinePoints.value
 
-        const dx = x2 - x1 
-        const dy = y2 - y1
+        const dx = x2-x1 
+        const dy = y2-y1
 
         const distance = Math.hypot(dx, dy)
         if (distance === 0){
@@ -126,7 +130,8 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
 
         return {labelX, labelY}
     })
-
+    
+    //gets label of current edge being edited
     const selectedEdgeLabel = computed(() => {
         if (selectedEdgeIndex.value === null){
             return null
@@ -135,6 +140,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
         return edgeLabels.value.find(label => label.edgeIndex === selectedEdgeIndex.value) ?? null
     })
 
+    //handles canvas clicks
     function handleStageClick(event){
 
         const stage = event.target.getStage()
@@ -161,7 +167,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
                 return
             }
 
-            const point = { x: position.x, y: position.y}
+            const point ={ x: position.x, y: position.y}
             const insideObstacle = obstacles.value.some(obstacle => isPointStrictlyInPolygon(point, obstacle.vertices))
 
             if (insideObstacle){
@@ -218,12 +224,14 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
         }
     }
 
+    //updates pointer position for the edge previews
     function handleStageMouseMove(event){
         const stage = event.target.getStage()
         const position = stage.getPointerPosition()
         mousePosition.value = position
     }
 
+    //clicking first point closes the polygon
     function handleVertexClick(index, event){
         event.cancelBubble = true
 
@@ -237,6 +245,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
         }
     }
 
+    //closes garden boundary only if there is enough area and valid edges
     function finishGarden(){
         gardenError.value = ''
 
@@ -260,6 +269,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
         cancelEdgeEdit()
     }
 
+    //locks garden boundary to prevent more edits
     function confirmGarden(){
         if (!gardenFinished.value || gardenConfirmed.value){
             return
@@ -270,6 +280,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
         gardenError.value= ''
     }
 
+    //resets the garden, obstacles and states
     function clearGarden(){
         cancelObstacleEdgeEdit()
         gardenVertices.value = []
@@ -286,6 +297,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
         selectedObstacleIndex.value = null
     }
 
+    //moves garden points if it stays valid
     function handleVertexDrag(index, event){
         const vertex = gardenVertices.value[index]
         if (!vertex){
@@ -305,14 +317,15 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
         vertex.y = position.y
     }
 
+    //removes previews while garden is being dragged
     function handleVertexDragStart(){
         isDraggingVertex.value = true
     }
-
     function handleVertexDragEnd(){
         isDraggingVertex.value = false
     }
 
+    //allows users to select length label
     async function handleEdgeLabelClick(index, event){
         event.cancelBubble = true
         selectedEdgeIndex.value = index
@@ -322,17 +335,18 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
         edgeLengthInput.value?.select()
     }
 
+    //removes edge length editing
     function cancelEdgeEdit(){
         selectedEdgeIndex.value = null
         newEdgeLengthMetres.value = null
     }
 
+    //resizes the garden edge when edge length is changed, moves along current direction
     function applyEdgeLength(){
         if(gardenConfirmed.value){
             cancelEdgeEdit()
             return 
         }
-        
         if (selectedEdgeIndex.value === null){
             return
         }
@@ -380,6 +394,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
         cancelEdgeEdit()
     }
 
+    //can only start drawing obstacles after the garden has been confirmed
     function startObstacleDrawing(){
         if (!gardenConfirmed.value){
             gardenError.value = 'Finish drawing the garden boundary first'
@@ -399,6 +414,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
         selectedObstacleIndex.value = null
     }
 
+    //remove unfishined obstacle and go back to garden mode
     function cancelObstacleDrawing(){
         cancelObstacleEdgeEdit()
         currentObstacleVertices.value=[]
@@ -406,6 +422,8 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
         gardenError.value= ''
     }
 
+
+    //checks if the interiors overlap in existing obstacles, allows boundaries touching
     function overlapsExisitingObstacle(candidateVertices, excludedIndex = null){
         return obstacles.value.some((obstacle, index) => {
             if (index === excludedIndex){
@@ -415,6 +433,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
         })
     }
     
+    //validates and saves obstacle inside garden
     function finishObstacle(){
         if (drawingMode.value !== 'obstacle'){
             return
@@ -461,6 +480,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
         gardenError.value = ''
     }
 
+    //removes last drawn point
     function undoLastPoint(){
         if (drawingMode.value === 'garden'){
             if (gardenConfirmed.value || gardenFinished.value){
@@ -477,6 +497,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
         gardenError.value = ''
     }
 
+    //deletes the selected obstacle if it is still being edited and not confirmed
     function deleteSelectedObstacle(){
         if (selectedObstacleIndex.value === null || obstaclesConfirmed.value){
             return
@@ -487,6 +508,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
         gardenError.value = ''
     }
 
+    //validates changes to an obstacle and accepts a dragged point
     function handleObstacleVertexDrag(obstacleIndex, vertexIndex, event){
         const obstacle = obstacles.value[obstacleIndex]
         if (!obstacle){
@@ -517,6 +539,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
         selectedObstacleIndex.value = obstacleIndex
     }
 
+    //checks the obstacle is not entering anothers interior
     function isUnfinishedObstacleClear(vertices){
         return obstacles.value.every(obstacle => {
             const hasInsideVertex = vertices.some(vertex => isPointStrictlyInPolygon(vertex, obstacle.vertices))
@@ -534,6 +557,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
         })
     }
 
+    //makes sure dragged points stay in valid space
     function handleCurrentObstacleVertexDrag(vertexIndex, event){
         if (drawingMode.value !== 'obstacle'){
             return
@@ -561,6 +585,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
         vertex.y = position.y
     }
 
+    //lets users edit the length of obstacle edges
     async function handleObstacleEdgeLabelClick(obstacleIndex, label) {
         if (obstaclesConfirmed.value){
             return
@@ -593,7 +618,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
         obstacleEdgeInput.value?.select()
     }
 
-    
+    //moves obstacle point to match the input length, only when valid
     function applyObstacleEdgeLength() {
         const selection = selectedObstacleEdge.value
 
@@ -674,11 +699,13 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
         cancelObstacleEdgeEdit()
     }
 
+    //close the obstacle length input with no changes made
     function cancelObstacleEdgeEdit() {
         selectedObstacleEdge.value = null
         newObstacleEdgeLengthMetres.value = null
     }
 
+    //moves the entire obstacle
     function handleObstacleMove(obstacleIndex, {dx, dy}){
         if (obstaclesConfirmed.value || drawingMode.value !== 'garden'){
             return
@@ -704,6 +731,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
         gardenError.value = ''
     }
 
+    //validates all obstacles again and locks the layout
     function confirmAllObstacles(){
         if (!gardenConfirmed.value || obstaclesConfirmed.value || drawingMode.value === 'obstacle'){
             return
@@ -774,6 +802,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
                         }"
                 />
             </v-layer>
+            <!--interactive garden boundary and obstacles-->
             <v-layer>
                 <GardenPolygon
                     :vertices="gardenVertices"
@@ -782,7 +811,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
                     :preview-line-points="previewLinePoints"
                     :edge-labels="edgeLabels"
                     :selected-edge-index="selectedEdgeIndex"
-                    :preview-label-position="previewLabelPosition"
+                    :preview-label-position="previewLabelPos"
                     :preview-edge-length="previewEdgeLength"
                     :interactive="!gardenConfirmed && drawingMode !== 'obstacle'"
                     :confirmed="gardenConfirmed"
@@ -818,6 +847,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
                 />
             </v-layer>
         </v-stage>
+        <!--length inputs are put over the edge labels-->
         <input
             v-if="selectedEdgeLabel"
             @keydown.esc.stop.prevent="cancelEdgeEdit"
