@@ -26,6 +26,14 @@ const props = defineProps({
     selectable: {
         type: Boolean,
         default: true
+    },
+    showMeasurements: {
+        type: Boolean, 
+        default: true
+    },
+    confirmed: {
+        type: Boolean,
+        default: false
     }
 })
 
@@ -52,6 +60,10 @@ const previewLinePoints = computed(() => {
 
 //creates edge length labels for each obstacle edge
 const edgeLabels = computed (() => {
+    if (!props.showMeasurements){
+        return []
+    }
+
     const labels = []
     const vertices = props.vertices
     
@@ -217,7 +229,8 @@ function handleGroupDragEnd(event){
                 radius: index === 0 ? 9:5,
                 fill: index === 0 ? 'dimgray' : 'grey',
                 listening: !finished || selectable,
-                draggable: !finished || selectable
+                draggable: !finished || selectable,
+                visible: !confirmed
             }"
         />
     </v-group>

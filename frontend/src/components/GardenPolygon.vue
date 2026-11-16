@@ -1,6 +1,6 @@
 <script setup>
 //passed from the garden editor to control polygon
-defineProps({
+const props = defineProps({
     vertices: Array,
     linePoints: Array,
     finished: Boolean,
@@ -9,6 +9,8 @@ defineProps({
     selectedEdgeIndex: Number,
     previewLabelPosition: Object,
     previewEdgeLength: Number,
+    canvasWidth: Number,
+    canvasHeight: Number,
 
     interactive: {
         type: Boolean,
@@ -16,6 +18,10 @@ defineProps({
     },
 
     confirmed: {
+        type: Boolean,
+        default: false
+    },
+    showMeasurements: {
         type: Boolean,
         default: false
     }
@@ -27,23 +33,55 @@ const emit= defineEmits([
     'vertex-drag',
     'vertex-drag-start',
     'vertex-drag-end',
-    'edge-label-click'
+    'edge-label-click',
+    'move'
 ])
+
+function boundGardenDrag(position){
+    if (!props.finished || props.confirmed || props.vertices.length === 0){
+        return position
+    }
+    const xs = props.vertices.map(vertex => vertex.x)
+    const ys = props.vertices.map(vertex => vertex.y)
+
+    const minX = Math.min(...xs)
+    const maxX = Math.max(...xs)
+    const minY = Math.min(...ys)
+    const maxY = Math.max(...ys)
+
+    return {x: Math.max(-minX, Math.min(position.x, props.canvasWidth - maxX)),
+        y: Math.max(-minY, Math.min(position.y, props.canvasHeight - maxY))
+    }
+}
+
+function handleGardenDragEnd(event){
+    if (event.target !== event.currentTarget){
+        return
+    }
+
+    const group = event.target
+    const {x, y} = group.position()
+
+    group.position({x:0, y: 0})
+    emit('move', {dx: x, dy: y})
+}
 </script>
 
 
 
 <template>
     <!-- groups the garden elements and disables interactions when editing is not allowed-->
-    <v-group :config="{listening: interactive}">
+    <v-group 
+    @dragend="handleGardenDragEnd"
+    :config="{listening: interactive, draggable: finished && interactive &&  !confirmed, dragBoundFunc: boundGardenDrag}">
         <!--garden boundary and fill when confirmed-->
         <v-line :config="{
             points: linePoints,
             stroke:  'darkgreen',
             strokeWidth: 2,
             closed: finished,
-            fill: confirmed ? 'rgba(144, 238, 144, 0.3)' : undefined,
-            listening: false
+            fill: confirmed ? 'rgba(144, 238, 144, 0.3)' : finished ? 'rgba(144, 238, 144, 0.15)' : undefined,
+            listening: finished && interactive
         }" />
         <!--dashed line for edge preview-->
         <v-line :config="{
@@ -53,25 +91,27 @@ const emit= defineEmits([
             dash: [6, 4],
             listening: false
         }" />
+        <template v-if="!confirmed || showMeasurements">
         <!-- displays the edge length labels, hides them when being edited-->
         <v-text
-            v-for="(label, index) in edgeLabels"
-            :key="index"
-            @click="emit('edge-label-click', label.edgeIndex, $event)"
-            :config="{
-                x: label.labelX,
-                y: label.labelY,
-                offsetX: 40,
-                offsetY: 8,
-                text: label.lengthM.toFixed(2) + ' m',
-                width: 80,
-                align: 'center',
-                fontSize: 14,
-                fill: 'black',
-                listening: true,
-                visible: selectedEdgeIndex !== label.edgeIndex
-            }"
-        />
+                v-for="(label, index) in edgeLabels"
+                :key="index"
+                @click="emit('edge-label-click', label.edgeIndex, $event)"
+                :config="{
+                    x: label.labelX,
+                    y: label.labelY,
+                    offsetX: 40,
+                    offsetY: 8,
+                    text: label.lengthM.toFixed(2) + ' m',
+                    width: 80,
+                    align: 'center',
+                    fontSize: 14,
+                    fill: 'black',
+                    listening: true,
+                    visible: selectedEdgeIndex !== label.edgeIndex
+                }"
+            />
+        </template>
         <!--displays length of preview edge-->
         <v-text
             v-if="previewLabelPosition"
@@ -101,7 +141,8 @@ const emit= defineEmits([
                 y: vertex.y,
                 radius: index === 0 ? 12 : 5,
                 fill: index === 0 ? 'grey' : 'lightgrey',
-                draggable: interactive
+                draggable: interactive,
+                visible: !confirmed
             }"
         />
     </v-group>

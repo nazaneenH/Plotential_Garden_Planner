@@ -4,6 +4,7 @@ import { ref, computed, nextTick, watch, markRaw } from 'vue'
 import GardenPolygon from './GardenPolygon.vue'
 import ObstaclePolygon from './ObstaclePolygon.vue'
 import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPointStrictlyInPolygon, segmentPassesThroughInterior} from '../utils/polygonGeometry'
+import { MatcherPatternHashParam } from 'vue-router/experimental'
 
     const stageConfig = {width: 1000, height: 650,}
     const gardenVertices = ref([])
@@ -21,6 +22,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
     const newEdgeLengthMetres = ref(null)
     const edgeLengthInput = ref(null)
     const gardenError = ref('')
+    const showGardenMeas = ref(false)
 
     const drawingMode = ref('garden')
     const obstacles = ref([])
@@ -110,8 +112,11 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
             const midpointX = (start.x + end.x) / 2
             const midpointY = (start.y + end.y) / 2
 
-            const labelX = midpointX + normalX * 20
-            const labelY = midpointY + normalY * 20
+            const isMostlyVert = Math.abs(dy) > Math.abs(dx)
+            const labelOffset = isMostlyVert ? 30 : 20
+
+            const labelX = midpointX + normalX * labelOffset
+            const labelY = midpointY + normalY * labelOffset
 
             labels.push({edgeIndex: index, labelX, labelY, lengthM: edge.lengthM})
         }
@@ -161,8 +166,11 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
         const midpointX = (x1 + x2) / 2
         const midpointY = (y1 + y2) / 2
 
-        const labelX = midpointX + normalX * 20
-        const labelY = midpointY + normalY * 20
+        const isMostlyVert = Math.abs(dy) > Math.abs(dx)
+        const labelOffset = isMostlyVert ? 30 : 20
+
+        const labelX = midpointX + normalX * labelOffset
+        const labelY = midpointY + normalY * labelOffset
 
         return {labelX, labelY}
     })
@@ -335,6 +343,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
         gardenConfirmed.value = false
         obstaclesConfirmed.value = false
         selectedObstacleIndex.value = null
+        showGardenMeas.value = false
     }
 
     //moves garden points if it stays valid
@@ -823,6 +832,31 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
         gardenError.value =''
     }
 
+    function handleGardenMove({dx, dy}){
+        if (!gardenFinished.value || gardenConfirmed.value){
+            return
+        }
+        const proposedVertices = gardenVertices.value.map(vertex => ({
+            x: vertex.x + dx,
+            y: vertex.y + dy
+        }))
+
+        const insideCanvas = proposedVertices.every(vertex => 
+            vertex.x >= 0 &&
+            vertex.x <= stageConfig.width &&
+            vertex.y >= 0 &&
+            vertex.y <= stageConfig.height
+        )
+
+        if(!insideCanvas){
+            gardenError.value = 'Garden must remain inside the canvas'
+            return
+        }
+
+        gardenVertices.value = proposedVertices
+        gardenError.value = ''
+    }
+
 </script>
 
 <template>
@@ -844,7 +878,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
                         :key = "'v-' + index"
                         :config="{
                             points: [x, 0, x, stageConfig.height],
-                            stroke: index % majorGridEvery === 0 ? '#94a3b8' : '#d1d5bd',
+                            stroke: index % majorGridEvery === 0 ? '#94a3b8' : '#d1d5db',
                             strokeWidth: index % majorGridEvery === 0 ? 1.4 : 0.7,
                             listening: false
                         }"
@@ -873,21 +907,26 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
                     :preview-edge-length="previewEdgeLength"
                     :interactive="!gardenConfirmed && drawingMode !== 'obstacle'"
                     :confirmed="gardenConfirmed"
+                    :canvas-width="stageConfig.width"
+                    :canvas-height="stageConfig.height"
+                    :show-measurements="showGardenMeas"
                     @vertex-click="handleVertexClick"
                     @vertex-drag="handleVertexDrag"
                     @vertex-drag-start="handleVertexDragStart"
                     @vertex-drag-end="handleVertexDragEnd"
                     @edge-label-click="handleEdgeLabelClick"
+                    @move="handleGardenMove"
                 />
                 <ObstaclePolygon 
                     v-for="(obstacle, index) in obstacles"
-
                     :key="index"
                     :vertices="obstacle.vertices"
                     :finished="true"
                     :pixels-per-metre="pixelsPerMetre"
                     :selected="selectedObstacleIndex === index"
                     :selectable="drawingMode !== 'obstacle' && !obstaclesConfirmed"
+                    :confirmed="obstaclesConfirmed"
+                    :show-measurements="!obstaclesConfirmed || showGardenMeas"
                     @select="selectedObstacleIndex = index"
                     @vertex-drag="(vertexIndex, event) => handleObstacleVertexDrag(index, vertexIndex, event)"
                     @edge-label-click="label => handleObstacleEdgeLabelClick(index, label)"
@@ -905,6 +944,10 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
                 />
             </v-layer>
         </v-stage>
+        <label v-if="gardenConfirmed">
+            <input type="checkbox" v-model="showGardenMeas"/>
+            Show Measurements
+        </label>
         <!--length inputs are put over the edge labels-->
         <input
             v-if="selectedEdgeLabel"
