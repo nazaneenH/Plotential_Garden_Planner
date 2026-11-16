@@ -5,12 +5,12 @@ import GardenPolygon from './GardenPolygon.vue'
 import ObstaclePolygon from './ObstaclePolygon.vue'
 import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPointStrictlyInPolygon, segmentPassesThroughInterior} from '../utils/polygonGeometry'
 
-    const stageConfig = {width: 800, height: 500,}
+    const stageConfig = {width: 1000, height: 650,}
     const gardenVertices = ref([])
     const linePoints = computed(() => gardenVertices.value.flatMap(vertex => [vertex.x, vertex.y]))
     const gardenFinished = ref(false)
     const gardenConfirmed = ref(false)
-    const pixelsPerMetre = 40
+    const pixelsPerMetre = 50
     const mousePosition = ref(null)
     const isDraggingVertex = ref(false)
     const selectedEdgeIndex = ref(null)
@@ -27,8 +27,9 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
     const newObstacleEdgeLengthMetres = ref(null)
     const obstacleEdgeInput = ref(null)
 
-    const verticalGridPositions = Array.from({length: Math.floor(stageConfig.width / pixelsPerMetre) + 1}, (_, index) => index * pixelsPerMetre)
-    const horizontalGridPositions = Array.from({length: Math.floor(stageConfig.height / pixelsPerMetre) + 1}, (_, index) => index * pixelsPerMetre)
+    const gridSpacing = pixelsPerMetre / 2
+    const verticalGridPositions = Array.from({length: Math.floor(stageConfig.width / gridSpacing) + 1}, (_, index) => index * gridSpacing)
+    const horizontalGridPositions = Array.from({length: Math.floor(stageConfig.height / gridSpacing) + 1}, (_, index) => index * gridSpacing)
 
     //garden edges built and calc lengths
     const gardenEdges = computed(( ) => {
@@ -156,7 +157,6 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
         }
 
         if (drawingMode.value === 'obstacle'){
-            const stage = event.target.getStage()
             const position = stage.getPointerPosition()
 
             if (!position){
@@ -328,8 +328,16 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
     //allows users to select length label
     async function handleEdgeLabelClick(index, event){
         event.cancelBubble = true
+
+        if (gardenConfirmed.value || drawingMode.value !== 'garden'){
+            return
+        }
+        const edge = gardenEdges.value[index]
+        if (!edge){
+            return 
+        }
         selectedEdgeIndex.value = index
-        newEdgeLengthMetres.value = Number(gardenEdges.value[index].lengthM.toFixed(2))
+        newEdgeLengthMetres.value = Number(edge.lengthM.toFixed(2))
 
         await nextTick()
         edgeLengthInput.value?.select()
@@ -741,7 +749,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
             const vertices = obstacle.vertices
 
             if (vertices.length < 3){
-                gardenError.value = 'Obstacle ${index+1} must have at least three vertices'
+                gardenError.value = `Obstacle ${index + 1} must have at least three vertices`
                 return
             }
 
@@ -754,18 +762,18 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
             const isContained = isPolygonInPolygon(vertices, gardenVertices.value)
 
             if (!hasValidArea || hasInvalidEdges || !isContained){
-                gardenError.value = `Obstacle ${index+1} has invalued geometry or extends outside the gardens`
+                gardenError.value = `Obstacle ${index + 1} has invalid geometry or extends outside the gardens`
                 return
             }
+        }
 
-            for (let i=0; i < obstacles.value.length; i++){
-                for (let j=i+1; j < obstacles.value.length; j++){
-                    const first = obstacles.value[i].vertices
-                    const second = obstacles.value[j].vertices
-                    if (polygonsInteriorOverlap(first, second)){
-                        gardenError.value = `Obstacles ${i + 1} and ${j + 1} overlap.`
-                        return
-                    }
+        for (let i=0; i < obstacles.value.length; i++){
+            for (let j=i+1; j < obstacles.value.length; j++){
+                const first = obstacles.value[i].vertices
+                const second = obstacles.value[j].vertices
+                if (polygonsInteriorOverlap(first, second)){
+                    gardenError.value = `Obstacles ${i + 1} and ${j + 1} overlap.`
+                    return
                 }
             }
         }
@@ -786,8 +794,8 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
                         :key = "'v-' + index"
                         :config="{
                             points: [x, 0, x, stageConfig.height],
-                            stroke: 'lightgrey',
-                            strokeWidth: 1,
+                            stroke: x % pixelsPerMetre === 0 ? '#94a3b8' : '#d1d5db',
+                            strokeWidth: x % pixelsPerMetre === 0 ? 1.4 : 0.7,
                             listening: false
                         }"
                 />
@@ -796,8 +804,8 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
                         :key = "'h-' + index"
                         :config="{
                             points: [0, y, stageConfig.width, y],
-                            stroke: 'lightgrey',
-                            strokeWidth: 1,
+                            stroke: y % pixelsPerMetre === 0 ? '#94a3b8' : '#d1d5db',
+                            strokeWidth: y % pixelsPerMetre === 0? 1.4 : 0.7,
                             listening: false
                         }"
                 />
