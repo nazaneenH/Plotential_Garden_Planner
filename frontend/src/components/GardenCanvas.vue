@@ -1,6 +1,6 @@
 <script setup>
 import { VISUAL_OVERLAP_TOLERANCE, hasSelfIntersection, calcGardenArea, isValidVertexMove} from '../utils/polygonGeometry'
-import { ref, computed, nextTick } from 'vue'
+import { ref, computed, nextTick, watch, markRaw } from 'vue'
 import GardenPolygon from './GardenPolygon.vue'
 import ObstaclePolygon from './ObstaclePolygon.vue'
 import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPointStrictlyInPolygon, segmentPassesThroughInterior} from '../utils/polygonGeometry'
@@ -10,7 +10,11 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
     const linePoints = computed(() => gardenVertices.value.flatMap(vertex => [vertex.x, vertex.y]))
     const gardenFinished = ref(false)
     const gardenConfirmed = ref(false)
-    const pixelsPerMetre = 50
+    const pixelsPerMetre = ref(50)
+    const approxGardenWidth = ref(20)
+    const approxGardenLength = ref(13)
+    const canvasMargin = 25
+    const maxPixelsPerMetre = 50
     const mousePosition = ref(null)
     const isDraggingVertex = ref(false)
     const selectedEdgeIndex = ref(null)
@@ -27,9 +31,40 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
     const newObstacleEdgeLengthMetres = ref(null)
     const obstacleEdgeInput = ref(null)
 
-    const gridSpacing = pixelsPerMetre / 2
-    const verticalGridPositions = Array.from({length: Math.floor(stageConfig.width / gridSpacing) + 1}, (_, index) => index * gridSpacing)
-    const horizontalGridPositions = Array.from({length: Math.floor(stageConfig.height / gridSpacing) + 1}, (_, index) => index * gridSpacing)
+    const gridSpacing = computed(() => {
+        const intervalsM = [0.5, 1, 2, 5, 10, 20, 50, 100]
+        const interval = intervalsM.find(metres => metres * pixelsPerMetre.value >= 12) ?? 100
+        return interval * pixelsPerMetre.value
+    })
+    const majorGridEvery = computed(() => {
+        const interval = gridSpacing.value / pixelsPerMetre.value
+        if (interval === 0.5 || interval === 5 || interval === 50){
+            return 2
+        }
+        return 5
+    })
+    const verticalGridPositions = computed (() => Array.from({length: Math.floor(stageConfig.width / gridSpacing.value) + 1}, (_, index) => index * gridSpacing.value))
+    const horizontalGridPositions = computed (() =>  Array.from({length: Math.floor(stageConfig.height / gridSpacing.value) + 1}, (_, index) => index * gridSpacing.value))
+
+    const calculatedPixelsPerMetre = computed(() => {
+        const width = approxGardenWidth.value
+        const length = approxGardenLength.value
+        if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(length) || length <= 0){
+            return null
+        }
+
+        const availWidth = stageConfig.width - 2* canvasMargin
+        const availHeight = stageConfig.height - 2* canvasMargin
+
+        return Math.min(maxPixelsPerMetre, availWidth / width, availHeight / length)
+    })
+
+    watch(calculatedPixelsPerMetre, (newScale) => {
+        if (gardenVertices.value.length === 0 && newScale != null){
+            pixelsPerMetre.value = newScale
+        }
+    }, { immediate: true})
+
 
     //garden edges built and calc lengths
     const gardenEdges = computed(( ) => {
@@ -38,7 +73,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
             const start = gardenVertices.value[i]
             const end = gardenVertices.value[i+1]
 
-            const lengthM = Math.hypot(end.x - start.x, end.y - start.y) / pixelsPerMetre
+            const lengthM = Math.hypot(end.x - start.x, end.y - start.y) / pixelsPerMetre.value
 
             edges.push({start, end, lengthM})
         }
@@ -46,7 +81,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
             const start = gardenVertices.value[gardenVertices.value.length-1]
             const end = gardenVertices.value[0]
 
-            const lengthM = Math.hypot(end.x - start.x, end.y - start.y) / pixelsPerMetre
+            const lengthM = Math.hypot(end.x - start.x, end.y - start.y) / pixelsPerMetre.value
             edges.push({start, end, lengthM})
         }
         return edges
@@ -100,7 +135,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
         const [x1, y1, x2, y2] = previewLinePoints.value
         
         const distance = Math.hypot(x2-x1, y2-y1)
-        const lengthM = distance / pixelsPerMetre
+        const lengthM = distance / pixelsPerMetre.value
         
         return lengthM
     })
@@ -145,6 +180,11 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
     function handleStageClick(event){
 
         const stage = event.target.getStage()
+
+        if (gardenVertices.value.length === 0 && calculatedPixelsPerMetre.value === null){
+            gardenError.value = 'Please enter valid positive garden dimensions before drawing.'
+            return
+        }
 
         if(gardenConfirmed.value && drawingMode.value === 'garden' && event.target === stage){
             selectedObstacleIndex.value = null
@@ -253,7 +293,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
             return
         }
 
-        if (calcGardenArea(gardenVertices.value, pixelsPerMetre) <= 0){
+        if (calcGardenArea(gardenVertices.value, pixelsPerMetre.value) <= 0){
             gardenError.value = 'Garden must have a non-zero area'
             return
         }
@@ -306,7 +346,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
 
         const position = event.target.position()
         const valid = !gardenConfirmed.value && isValidVertexMove(gardenVertices.value, index, position, {
-            canvasWidth: stageConfig.width, canvasHeight: stageConfig.height, pixelsPerMetre, closed: gardenFinished.value, firstVertexRadius: 12})
+            canvasWidth: stageConfig.width, canvasHeight: stageConfig.height, pixelsPerMetre: pixelsPerMetre.value, closed: gardenFinished.value, firstVertexRadius: 12})
 
         if (!valid){
             event.target.position({ x: vertex.x, y: vertex.y})
@@ -381,7 +421,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
             return
         }
 
-        const newLengthPixels = newLength * pixelsPerMetre
+        const newLengthPixels = newLength * pixelsPerMetre.value
         const scale = newLengthPixels / distance
 
         const newX = start.x + dx * scale
@@ -390,7 +430,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
         const endIndex = gardenVertices.value.indexOf(end)
 
         const valid = isValidVertexMove(gardenVertices.value, endIndex, {x: newX, y: newY}, {
-            canvasWidth: stageConfig.width, canvasHeight: stageConfig.height, pixelsPerMetre, closed: gardenFinished.value, firstVertexRadius: 12})
+            canvasWidth: stageConfig.width, canvasHeight: stageConfig.height, pixelsPerMetre: pixelsPerMetre.value, closed: gardenFinished.value, firstVertexRadius: 12})
 
         if (!valid) {
             cancelEdgeEdit()
@@ -453,7 +493,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
             return
         }
 
-        if (calcGardenArea(vertices, pixelsPerMetre) <= 0){
+        if (calcGardenArea(vertices, pixelsPerMetre.value) <= 0){
             gardenError.value = 'Obstacle must have a non-zero area'
             return
         }
@@ -531,7 +571,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
         const position = event.target.position()
         const valid = !obstaclesConfirmed.value &&
             drawingMode.value === 'garden' && 
-            isValidVertexMove(obstacle.vertices, vertexIndex, position, {canvasWidth: stageConfig.width, canvasHeight: stageConfig.height, pixelsPerMetre, closed: true, firstVertexRadius: 9})
+            isValidVertexMove(obstacle.vertices, vertexIndex, position, {canvasWidth: stageConfig.width, canvasHeight: stageConfig.height, pixelsPerMetre: pixelsPerMetre.value, closed: true, firstVertexRadius: 9})
         
 
         const proposedVertices = obstacle.vertices.map((vertex, index) => index === vertexIndex ? { x: position.x, y: position.y} : vertex)
@@ -578,7 +618,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
 
         const position = event.target.position()
         const valid = isValidVertexMove(currentObstacleVertices.value, vertexIndex, position, {
-            canvasWidth: stageConfig.width, canvasHeight: stageConfig.height, pixelsPerMetre, closed: false, firstVertexRadius: 9})
+            canvasWidth: stageConfig.width, canvasHeight: stageConfig.height, pixelsPerMetre: pixelsPerMetre.value, closed: false, firstVertexRadius: 9})
 
         const proposedVertices = currentObstacleVertices.value.map((vertex, index) => index === vertexIndex ? {x: position.x, y: position.y} : vertex)
         const isContained = valid && isOpenLineInPolygon(proposedVertices, gardenVertices.value)
@@ -670,7 +710,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
             return
         }
 
-        const newLengthPixels = newLength * pixelsPerMetre
+        const newLengthPixels = newLength * pixelsPerMetre.value
         const scale = newLengthPixels / distance
 
         const newPosition = {
@@ -681,7 +721,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
         const valid = isValidVertexMove(vertices, endIndex, newPosition,{
             canvasWidth: stageConfig.width,
             canvasHeight: stageConfig.height,
-            pixelsPerMetre,
+            pixelsPerMetre: pixelsPerMetre.value,
             closed: !isCurrent,
             firstVertexRadius: 9}
         )
@@ -757,7 +797,7 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
                 start, end: vertices[(i+1) % vertices.length]
             }))
 
-            const hasValidArea = calcGardenArea(vertices, pixelsPerMetre) > 0
+            const hasValidArea = calcGardenArea(vertices, pixelsPerMetre.value) > 0
             const hasInvalidEdges = hasSelfIntersection(edges, VISUAL_OVERLAP_TOLERANCE, true)
             const isContained = isPolygonInPolygon(vertices, gardenVertices.value)
 
@@ -787,6 +827,16 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
 
 <template>
     <div style="position: relative; display: inline-block;">
+        <div>
+            <label>Approximate garden width (m)</label>
+            <input type="number" min="0.1" step="0.1" v-model.number="approxGardenWidth" :disabled="gardenVertices.length>0"/>
+            <label>Approximate garden height (m)</label>
+            <input type="number" min="0.1" step="0.1" v-model.number="approxGardenLength" :disabled="gardenVertices.length>0"/>
+        </div>
+        <div>
+            <p v-if="calculatedPixelsPerMetre !== null"> Calculated drawing scale: {{ calculatedPixelsPerMetre.toFixed(2) }} pixels per metre</p>
+            <p v-else style="color: red">Please enter valid garden dimensions</p>
+        </div>
         <v-stage :config="stageConfig" @click="handleStageClick" @mousemove="handleStageMouseMove"> 
             <v-layer>
                 <v-line 
@@ -794,8 +844,8 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
                         :key = "'v-' + index"
                         :config="{
                             points: [x, 0, x, stageConfig.height],
-                            stroke: x % pixelsPerMetre === 0 ? '#94a3b8' : '#d1d5db',
-                            strokeWidth: x % pixelsPerMetre === 0 ? 1.4 : 0.7,
+                            stroke: index % majorGridEvery === 0 ? '#94a3b8' : '#d1d5bd',
+                            strokeWidth: index % majorGridEvery === 0 ? 1.4 : 0.7,
                             listening: false
                         }"
                 />
@@ -804,8 +854,8 @@ import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPoi
                         :key = "'h-' + index"
                         :config="{
                             points: [0, y, stageConfig.width, y],
-                            stroke: y % pixelsPerMetre === 0 ? '#94a3b8' : '#d1d5db',
-                            strokeWidth: y % pixelsPerMetre === 0? 1.4 : 0.7,
+                            stroke: index % majorGridEvery === 0 ? '#94a3b8' : '#d1d5db',
+                            strokeWidth: index % majorGridEvery === 0 ? 1.4 : 0.7,
                             listening: false
                         }"
                 />
