@@ -24,6 +24,14 @@ const props = defineProps({
     showMeasurements: {
         type: Boolean,
         default: false
+    },
+    sunlightActive: {
+        type: Boolean,
+        default: false
+    },
+    boundaryLine: {
+        type: String,
+        default: 'darkgreen'
     }
 })
 
@@ -77,10 +85,10 @@ function handleGardenDragEnd(event){
         <!--garden boundary and fill when confirmed-->
         <v-line :config="{
             points: linePoints,
-            stroke:  'darkgreen',
+            stroke:  boundaryLine,
             strokeWidth: 2,
             closed: finished,
-            fill: confirmed ? 'rgba(144, 238, 144, 0.3)' : finished ? 'rgba(144, 238, 144, 0.15)' : undefined,
+            fill: confirmed ? (sunlightActive ? undefined : 'rgba(144, 238, 144, 0.3)') : (finished ? 'rgba(144, 238, 144, 0.15)' : undefined),
             listening: finished && interactive
         }" />
         <!--dashed line for edge preview-->

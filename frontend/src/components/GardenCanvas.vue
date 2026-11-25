@@ -4,7 +4,6 @@ import { ref, computed, nextTick, watch, markRaw } from 'vue'
 import GardenPolygon from './GardenPolygon.vue'
 import ObstaclePolygon from './ObstaclePolygon.vue'
 import { isPolygonInPolygon, isOpenLineInPolygon, polygonsInteriorOverlap, isPointStrictlyInPolygon, segmentPassesThroughInterior} from '../utils/polygonGeometry'
-import { MatcherPatternHashParam } from 'vue-router/experimental'
 
     const stageConfig = {width: 1000, height: 650,}
     const gardenVertices = ref([])
@@ -32,6 +31,32 @@ import { MatcherPatternHashParam } from 'vue-router/experimental'
     const selectedObstacleEdge = ref(null)
     const newObstacleEdgeLengthMetres = ref(null)
     const obstacleEdgeInput = ref(null)
+
+    const sunMode = ref(null)
+    const defaultSunlight = ref(null)
+    const selectedSunCategory = ref(null)
+    const sunlightZones = ref([])
+    const currentSunVertices = ref([])
+    const selectedSunZoneIndex = ref(null)  
+    const sunZoneDragZoneOffset = ref({x: 0, y: 0})
+    const sunlightConfirmed = ref(false)
+    const sunlightColours = {
+        full:{
+            stroke: '#d97706',
+            fill: 'rgba(250, 204, 21, 0.35)',
+            defaultFill: 'rgba(250, 204, 21, 0.12)'
+        },
+        partial: {
+            stroke: '#ea580c',
+            fill: 'rgba(251, 146, 60, 0.35)',
+            defaultFill: 'rgba(251, 146, 60, 0.12)'
+        },
+        shade: {
+            stroke: '#2563eb',
+            fill: 'rgba(96, 165, 250, 0.35)',
+            defaultFill: 'rgba(96, 165, 250, 0.12)'
+        }
+    }
 
     const gridSpacing = computed(() => {
         const intervalsM = [0.5, 1, 2, 5, 10, 20, 50, 100]
@@ -184,6 +209,14 @@ import { MatcherPatternHashParam } from 'vue-router/experimental'
         return edgeLabels.value.find(label => label.edgeIndex === selectedEdgeIndex.value) ?? null
     })
 
+    const sunlightPreviewLinePoints = computed(() => {
+        if (drawingMode.value !== 'sunlight' || currentSunVertices.value.length === 0 || !mousePosition.value){
+            return []
+        }
+        const lastVertex = currentSunVertices.value.at(-1)
+        return [lastVertex.x, lastVertex.y, mousePosition.value.x, mousePosition.value.y ]
+    })
+
     //handles canvas clicks
     function handleStageClick(event){
 
@@ -196,11 +229,32 @@ import { MatcherPatternHashParam } from 'vue-router/experimental'
 
         if(gardenConfirmed.value && drawingMode.value === 'garden' && event.target === stage){
             selectedObstacleIndex.value = null
+            selectedSunZoneIndex.value = null
         }
 
         if (selectedEdgeIndex.value !== null || selectedObstacleEdge.value !== null){
             cancelEdgeEdit()
             cancelObstacleEdgeEdit()
+            return
+        }
+
+        if (drawingMode.value === 'sunlight'){
+            const position = stage.getPointerPosition()
+
+            if (!position || event.target !== stage){
+                return
+            }
+
+            const point = {x: position.x, y: position.y}
+            const proposedVertices = [...currentSunVertices.value, point]
+
+            if(!isOpenLineInPolygon(proposedVertices, gardenVertices.value)){
+                gardenError.value = 'Sunlight zones must stay inside the garden'
+                return
+            }
+
+            currentSunVertices.value.push(point)
+            gardenError.value=''
             return
         }
 
@@ -344,6 +398,14 @@ import { MatcherPatternHashParam } from 'vue-router/experimental'
         obstaclesConfirmed.value = false
         selectedObstacleIndex.value = null
         showGardenMeas.value = false
+
+        sunMode.value = null
+        defaultSunlight.value = null
+        selectedSunCategory.value = null
+        sunlightZones.value = []
+        currentSunVertices.value =[]
+        selectedSunZoneIndex.value = null
+        sunlightConfirmed.value = false
     }
 
     //moves garden points if it stays valid
@@ -550,6 +612,11 @@ import { MatcherPatternHashParam } from 'vue-router/experimental'
             }
             cancelObstacleEdgeEdit()
             currentObstacleVertices.value.pop()
+        } else if (drawingMode.value === 'sunlight'){
+            if (currentSunVertices.value.length === 0){
+                return
+            }
+            currentSunVertices.value.pop()
         }
         gardenError.value = ''
     }
@@ -857,6 +924,199 @@ import { MatcherPatternHashParam } from 'vue-router/experimental'
         gardenError.value = ''
     }
 
+    watch(defaultSunlight, () => {
+        selectedSunCategory.value = null
+    })
+
+    function startSunDrawing(){
+        if (!obstaclesConfirmed.value || sunMode.value !== 'manual' || !defaultSunlight.value || !selectedSunCategory.value || sunlightConfirmed.value){
+            return
+        }
+
+        currentSunVertices.value = []
+        drawingMode.value = 'sunlight'
+        gardenError.value = ''
+    }
+
+    function cancelSunDrawing(){
+        currentSunVertices.value = []
+        drawingMode.value = 'garden'
+        gardenError.value = ''
+    }
+
+    watch(sunMode, (newMode) => {
+        if (newMode !== 'manual' && drawingMode.value === 'sunlight'){
+            cancelSunDrawing()
+        }
+    })
+
+    function finishSunZone(){
+        if (drawingMode.value !== 'sunlight'){
+            return
+        }
+        const vertices = currentSunVertices.value
+        if (vertices.length < 3){
+            gardenError.value = 'A sunlight zone must have non-zero area'
+            return
+        }
+
+        if (calcGardenArea(vertices, pixelsPerMetre.value) <=0){
+            gardenError.value = 'Sunlight zone musgt have non-zero area'
+            return
+        }
+
+        const edges = vertices.map((start, index) => ({
+            start, end: vertices[(index + 1) % vertices.length]
+        }))
+
+        if (hasSelfIntersection(edges, VISUAL_OVERLAP_TOLERANCE, true)){
+            gardenError.value = 'Sunlight zone edges cannot intersect'
+            return
+        }
+
+        if (!isPolygonInPolygon(vertices, gardenVertices.value)){
+            gardenError.value = 'Sunlight zone must remain inside garden'
+            return
+        }
+
+        const overlapsZone = sunlightZones.value.some(zone => polygonsInteriorOverlap(vertices, zone.vertices))
+
+        if (overlapsZone) {
+            gardenError.value = 'Sunlight zones cannot overlap'
+            return
+        }
+
+        sunlightZones.value.push({
+            category: selectedSunCategory.value,
+            vertices: vertices.map(vertex => ({ ...vertex }))
+        })
+
+        currentSunVertices.value = []
+        drawingMode.value = 'garden'
+        gardenError.value = ''
+    }
+
+    function handleSunVertexClick(index, event){
+        event.cancelBubble = true
+        if (drawingMode.value === 'sunlight' && index === 0 && currentSunVertices.value.length >= 3){
+            finishSunZone()
+        }
+    }
+
+    function deleteSunZone(index){
+        if (drawingMode.value === 'sunlight' || sunlightConfirmed.value === true){
+            return
+        }
+
+        sunlightZones.value.splice(index, 1)
+        selectedSunZoneIndex.value = null
+        gardenError.value = ''
+    }
+
+    function deleteSelectedSunZone(index){
+        if(selectedSunZoneIndex.value === null || drawingMode.value === 'sunlight'){
+            return
+        }
+        deleteSunZone(selectedSunZoneIndex.value)
+    }
+
+    function handleSunVertexDrag(vertexIndex, event){
+        const zoneIndex = selectedSunZoneIndex.value
+        if (zoneIndex === null || drawingMode.value === 'sunlight' || sunlightConfirmed.value){
+            return
+        }
+        const zone = sunlightZones.value[zoneIndex]
+        if (!zone){
+            return
+        }
+
+        const vertex = zone.vertices[vertexIndex]
+        if(!vertex){
+            return
+        }
+
+        const position = event.target.position()
+        const valid = isValidVertexMove(zone.vertices, vertexIndex, position,
+        {canvasWidth: stageConfig.width, canvasHeight: stageConfig.height, pixelsPerMetre: pixelsPerMetre.value, closed: true, firstVertexRadius: 4})
+
+        const proposedVertices = zone.vertices.map((currentVertex, index) => index === vertexIndex ? {x: position.x, y: position.y} : currentVertex)
+        const isContained = valid && isPolygonInPolygon(proposedVertices, gardenVertices.value)
+        const isOverlapping = isContained && sunlightZones.value.some((otherZone, index) => index !== zoneIndex && polygonsInteriorOverlap(proposedVertices, otherZone.vertices))
+
+        if (!valid || !isContained || isOverlapping){
+            event.target.position({
+                x: vertex.x,
+                y: vertex.y
+            })
+            return
+        }
+
+        zone.vertices = proposedVertices
+        gardenError.value = ''
+        
+    }
+
+    function handleSunZoneMove(zoneIndex, {dx, dy}){
+        const zone = sunlightZones.value[zoneIndex]
+        if (!zone || sunlightConfirmed.value || drawingMode.value !== 'garden'){
+            return
+        }
+        const proposedVertices = zone.vertices.map(vertex => {
+            return { x: vertex.x + dx, y: vertex.y + dy }
+        })
+        const insideCanvas = proposedVertices.every(vertex => 
+            vertex.x >= 0 &&
+            vertex.x <= stageConfig.width &&
+            vertex.y >= 0 && 
+            vertex.y <= stageConfig.height
+        )
+        const isContained = insideCanvas && isPolygonInPolygon(proposedVertices, gardenVertices.value)
+        const isOverlapping = sunlightZones.value.some((otherZone, index) => {
+            if (index === zoneIndex){
+                return false
+            }return polygonsInteriorOverlap (proposedVertices, otherZone.vertices)
+        })
+
+        if (!isContained || isOverlapping){
+            gardenError.value = 'Cannot move sunlight zone outside the garden or into another zone'
+            return
+        }  
+
+        zone.vertices = proposedVertices
+        selectedSunZoneIndex.value = zoneIndex
+        gardenError.value = ''
+    }
+
+    function handleSunZoneDragEnd(zoneIndex, event){
+        const offset = event.target.position()
+        event.target.position ({x: 0, y: 0})
+        handleSunZoneMove(zoneIndex, {dx: offset.x, dy: offset.y})
+        sunZoneDragZoneOffset.value={x: 0, y:0}
+    }
+
+    function handleSunZoneDragMove(zoneIndex, event){
+        selectedSunZoneIndex.value = zoneIndex
+        sunZoneDragZoneOffset.value = event.target.position()
+    }
+
+    function confirmSunlight(){
+        if (!obstaclesConfirmed.value || sunlightConfirmed.value || drawingMode.value === 'sunlight'){
+            return
+        }
+        if (sunMode.value !== 'manual' && sunMode.value !== 'skip'){
+            gardenError.value = 'Select a sunlight option'
+            return
+        }
+        if (sunMode.value === 'manual' && !defaultSunlight.value){
+            gardenError.value = "Select a default sunlight category"
+            return
+        }
+
+        sunlightConfirmed.value = true
+        selectedSunZoneIndex.value = null
+        gardenError.value = ''
+    }
+
 </script>
 
 <template>
@@ -910,6 +1170,8 @@ import { MatcherPatternHashParam } from 'vue-router/experimental'
                     :canvas-width="stageConfig.width"
                     :canvas-height="stageConfig.height"
                     :show-measurements="showGardenMeas"
+                    :sunlight-active="obstaclesConfirmed && sunMode === 'manual' && !!defaultSunlight"
+                    :boundary-line="obstaclesConfirmed && sunMode === 'manual' && defaultSunlight ? '#6b7280' : 'darkgreen'"
                     @vertex-click="handleVertexClick"
                     @vertex-drag="handleVertexDrag"
                     @vertex-drag-start="handleVertexDragStart"
@@ -917,6 +1179,80 @@ import { MatcherPatternHashParam } from 'vue-router/experimental'
                     @edge-label-click="handleEdgeLabelClick"
                     @move="handleGardenMove"
                 />
+                <v-line
+                    v-if="obstaclesConfirmed && sunMode === 'manual' && defaultSunlight"
+                    :config="{
+                        points: linePoints,
+                        closed: true,
+                        fill: sunlightColours[defaultSunlight].defaultFill,
+                        listening: false
+                    }"
+                />
+                <template v-if="sunMode === 'manual' && defaultSunlight">
+                    <v-line
+                        v-for="(zone, index) in sunlightZones"
+                        @click="selectedSunZoneIndex = index"
+                        @dragmove="handleSunZoneDragMove(index, $event)"
+                        @dragend="handleSunZoneDragEnd(index, $event)"
+                        :key="'sun-zone-' + index"
+                        :config="{
+                            points: zone.vertices.flatMap(vertex => [vertex.x, vertex.y]),
+                            closed: true,
+                            stroke: sunlightColours[zone.category].stroke,
+                            strokeWidth: selectedSunZoneIndex === index ? 4 : 2,
+                            fill: sunlightColours[zone.category].fill,
+                            listening: drawingMode !== 'sunlight' && !sunlightConfirmed,
+                            draggable: drawingMode === 'garden' && !sunlightConfirmed
+                        }"
+                    />
+                    <template v-if="selectedSunZoneIndex !== null && sunlightZones[selectedSunZoneIndex] && drawingMode !== 'sunlight' && !sunlightConfirmed">
+                        <v-circle 
+                            v-for="(vertex, index) in sunlightZones[selectedSunZoneIndex].vertices"
+                            :key="'selected-sun-vertex-' + index"
+                            @dragmove="handleSunVertexDrag(index, $event)"
+                            :config="{
+                                x: vertex.x + sunZoneDragZoneOffset.x,
+                                y: vertex.y + sunZoneDragZoneOffset.y,
+                                radius: 4,
+                                fill: 'white',
+                                stroke: sunlightColours[sunlightZones[selectedSunZoneIndex].category].stroke,
+                                strokeWidth: 2,
+                                listening: true,
+                                draggable: true
+                            }"
+                        />
+                    </template>
+                </template>
+                <v-line 
+                    v-if="drawingMode === 'sunlight'" 
+                    :config="{
+                        points: currentSunVertices.flatMap(vertex => [vertex.x, vertex.y]),
+                        stroke: sunlightColours[selectedSunCategory].stroke,
+                        strokeWidth: 2,
+                        dash: [6,4],
+                        listening: false
+                }"/>
+                <v-line 
+                    v-if="drawingMode === 'sunlight'"
+                    :config="{
+                        points: sunlightPreviewLinePoints,
+                        stroke: sunlightColours[selectedSunCategory].stroke,
+                        strokeWidth: 2,
+                        dash: [6,4],
+                        listening: false
+                    }"
+                />
+                <v-circle
+                v-for="(vertex, index) in currentSunVertices"
+                :key="'sun-' + index"
+                @click="handleSunVertexClick(index, $event)"
+                :config="{
+                    x: vertex.x,
+                    y: vertex.y,
+                    radius: index === 0 ? 6 : 3,
+                    fill: sunlightColours[selectedSunCategory].stroke,
+                    listening: index === 0
+                }"/>
                 <ObstaclePolygon 
                     v-for="(obstacle, index) in obstacles"
                     :key="index"
@@ -991,13 +1327,66 @@ import { MatcherPatternHashParam } from 'vue-router/experimental'
 
     <button v-if="!gardenFinished" :disabled="gardenVertices.length < 3" @click="finishGarden"> Close Garden</button>
     <button v-if="gardenFinished && !gardenConfirmed" @click="confirmGarden">Confirm Garden</button>
-    <button :disabled="drawingMode === 'garden' ? gardenFinished || gardenConfirmed || gardenVertices.length === 0 : currentObstacleVertices.length === 0"
+    <button :disabled="drawingMode === 'sunlight' ? currentSunVertices.length === 0 : drawingMode === 'obstacle' ? currentObstacleVertices.length === 0 : gardenFinished || gardenConfirmed || gardenVertices.length === 0"
     @click="undoLastPoint">Undo Last Point</button>
     <button @click="clearGarden"> Clear Garden</button>
     <button @click="startObstacleDrawing" :disabled="!gardenConfirmed || drawingMode === 'obstacle' || obstaclesConfirmed">Add Obstacle</button>
     <button v-if="drawingMode === 'obstacle'" @click="cancelObstacleDrawing">Cancel Obstacle</button>
     <button :disabled="selectedObstacleIndex === null || drawingMode === 'obstacle' || obstaclesConfirmed" @click="deleteSelectedObstacle">Delete Selected Obstacle</button>
     <button v-if="gardenConfirmed && !obstaclesConfirmed && drawingMode === 'garden'" @click="confirmAllObstacles">Confirm all obstacles</button>
+    <div v-if="obstaclesConfirmed">
+        <h3>Sunlight information (optional)</h3>
+        <label>
+            <input
+                type = "radio"
+                value = "manual"
+                v-model = "sunMode"
+                :disabled = "sunlightConfirmed"
+            />
+            Define sunlight zones
+        </label>
+        <label>
+            <input
+                type="radio"
+                value="skip"
+                v-model="sunMode"
+                :disabled = "sunlightConfirmed"
+            />
+            Skip sunlight information
+        </label>
+        <div v-if="sunMode === 'manual'">
+            <label for="default-sunlight"></label>
+            <select id="default-sunlight" v-model="defaultSunlight" :disabled="drawingMode === 'sunlight' || sunlightConfirmed">
+                <option :value="null" disabled> Select majority sunlight condition</option>
+                <option value="full" :disabled="sunlightZones.some(zone => zone.category === 'full')">Full Sun</option>
+                <option value="partial" :disabled="sunlightZones.some(zone => zone.category === 'partial')">Partial Sun</option>
+                <option value="shade" :disabled="sunlightZones.some(zone => zone.category === 'shade')">Shade</option>
+            </select>
+        </div>
+        <div v-if="sunMode === 'manual' && defaultSunlight">
+            <label for="exception-sunlight">Sunlight category for next zone:</label>
+            <select id="exception-sunlight" v-model="selectedSunCategory" :disabled="drawingMode === 'sunlight' || sunlightConfirmed">
+                <option :value="null" disabled>Select a category</option>
+                <option v-if="defaultSunlight !== 'full'" value="full">Full Sun</option>
+                <option v-if="defaultSunlight !== 'partial'" value="partial">Partial Sun</option>
+                <option v-if="defaultSunlight !== 'shade'" value="shade">Shade</option>
+            </select>
+        </div>
+        <div v-if="sunMode === 'manual' && defaultSunlight">
+            <button v-if="drawingMode !== 'sunlight'" :disabled="!selectedSunCategory || sunlightConfirmed" @click="startSunDrawing"> Draw Sunlight Zone </button>
+            <button v-else @click="cancelSunDrawing"> Cancel Sunlight Zone </button>
+            <button v-if="drawingMode === 'sunlight'" :disabled="currentSunVertices.length < 3" @click="finishSunZone">Finish Sunlight Zone</button>
+            <button :disabled="selectedSunZoneIndex === null || drawingMode === 'sunlight' || sunlightConfirmed" @click="deleteSelectedSunZone">Delete Selected Zone</button>
+        </div>
+        <div v-if="sunMode === 'manual' && sunlightZones.length > 0">
+            <h4> Saved Sunlight Zones </h4>
+            <div v-for="(zone, index) in sunlightZones" :key="index">
+                <span> Zone {{ index + 1 }} - {{  zone.category }}</span>
+                <button :disabled="drawingMode === 'sunlight' || sunlightConfirmed" @click="deleteSunZone(index)">Delete</button>
+            </div>
+        </div>
+        <button @click="confirmSunlight()" :disabled="sunlightConfirmed || drawingMode === 'sunlight'">Confirm Sunlight Zones</button> 
+    </div>
     <p v-if="gardenError" style="color: red;">{{ gardenError }}</p>
 
     <p>Garden area: {{ calcGardenArea(gardenVertices, pixelsPerMetre).toFixed(2) }} m²</p>
